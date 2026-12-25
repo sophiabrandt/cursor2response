@@ -304,13 +304,14 @@ export async function createCursorSdkCompletion(
   if (!env.CURSOR_SDK_BRIDGE_URL?.trim()) {
     throw new HttpError("CURSOR_SDK_BRIDGE_URL is required for the local SDK Bridge.", 500, "cursor_sdk_bridge_missing");
   }
-  const now = deps.now();
-  pruneSdkSessions(now.getTime());
   const sessionIdentity = await sdkSessionIdentity(apiKey, input.sessionKey || "default", input.sessionOwnerKey);
-  const session = sdkSessions.get(sessionIdentity.id);
+  const updatedAt = deps.now();
+  const existingSession = sdkSessions.get(sessionIdentity.id);
+  const session = existingSession && existingSession.updatedAt + SDK_SESSION_TTL_MS >= updatedAt.getTime()
+    ? existingSession
+    : undefined;
   const agentId = session?.agentId || newLocalSdkAgentId(deps.randomUUID());
   const runId = newLocalSdkRunId(deps.randomUUID());
-  const updatedAt = deps.now();
 
   const isNewSession = !session;
 

@@ -1416,7 +1416,7 @@ async function captureFailureTrace(
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 
-function admitTransport(request: Request): { url: URL; pathname: string; v1Path: string } {
+function admitTransport(request: Request): { pathname: string; v1Path: string } {
   const url = new URL(request.url);
   const hostHeader = (request.headers.get("host") || "").toLowerCase();
   const hostname = url.hostname.toLowerCase();
@@ -1452,19 +1452,12 @@ function admitTransport(request: Request): { url: URL; pathname: string; v1Path:
   ) {
     throw new HttpError("Content-Type must be application/json.", 415, "unsupported_media_type");
   }
-  return { url, pathname, v1Path };
+  return { pathname, v1Path };
 }
 
 async function route(request: Request, port: number): Promise<Response> {
-  let admission: { url: URL; pathname: string; v1Path: string };
   try {
-    admission = admitTransport(request);
-  } catch (error) {
-    return errorResponse(error);
-  }
-  const { pathname, v1Path } = admission;
-
-  try {
+    const { pathname, v1Path } = admitTransport(request);
     if (pathname === "/health") {
       if (request.method !== "GET" && request.method !== "HEAD") return notFound();
       return healthResponse(port);

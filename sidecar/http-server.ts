@@ -95,10 +95,7 @@ export function createSidecarServer(handler: (request: Request) => Promise<Respo
         try {
           requestUrl = new URL(incoming.url || "/", `http://${host}`);
         } catch {
-          response = errorResponse(new HttpError("Invalid Host header.", 400, "invalid_host"));
-          if (!incoming.complete) outgoing.setHeader("connection", "close");
-          await writeResponse(response, outgoing, controller.signal, incoming.method === "HEAD");
-          return;
+          throw new HttpError("Invalid Host header.", 400, "invalid_host");
         }
         response = await handler(new Request(requestUrl, {
           method: incoming.method,

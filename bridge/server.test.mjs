@@ -177,8 +177,21 @@ describe("session actor retention", () => {
     for (let index = 0; index < MAX_EMPTY_SESSION_ACTORS + 5; index += 1) {
       sessionActor(`idle-${index}`);
     }
-    expect(sessionActorCountForTests()).toBe(MAX_EMPTY_SESSION_ACTORS);
+    expect(sessionActorCountForTests()).toBe(MAX_EMPTY_SESSION_ACTORS + 1);
     expect(sessionActor(activeKey).activeRun).toBeTruthy();
+  });
+
+  it("keeps a new empty actor attached when 128 agent-bearing actors exist", () => {
+    resetSessionActorsForTests();
+    for (let index = 0; index < MAX_EMPTY_SESSION_ACTORS; index += 1) {
+      const actor = sessionActor(`agent-${index}`);
+      actor.agentEntry = { agent: finishedAgent(`agent-${index}`) };
+    }
+    expect(sessionActorCountForTests()).toBe(MAX_EMPTY_SESSION_ACTORS);
+
+    const created = sessionActor("new-empty-actor");
+    expect(sessionActorCountForTests()).toBe(MAX_EMPTY_SESSION_ACTORS + 1);
+    expect(sessionActor("new-empty-actor")).toBe(created);
   });
 
   it("evicts idle actors after the TTL while preserving active runs", () => {

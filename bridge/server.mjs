@@ -1078,11 +1078,15 @@ function actorIsIdle(actor) {
   return !actor.agentEntry && !actor.activeRun && !actor.subscriber;
 }
 
+function dropActor(key) {
+  sessionActors.delete(key);
+  forceNextRunAgentKeys.delete(key);
+}
+
 function pruneSessionActors(now = Date.now()) {
   for (const [key, actor] of sessionActors) {
     if (actorIsIdle(actor) && now - actor.touchedAt >= EMPTY_ACTOR_TTL_MS) {
-      sessionActors.delete(key);
-      forceNextRunAgentKeys.delete(key);
+      dropActor(key);
     }
   }
 }
@@ -1091,11 +1095,9 @@ function evictExcessIdleActors() {
   const idleActors = [...sessionActors.entries()]
     .filter(([, actor]) => actorIsIdle(actor))
     .sort((a, b) => a[1].touchedAt - b[1].touchedAt);
-  const excess = sessionActors.size - MAX_EMPTY_SESSION_ACTORS;
-  for (let index = 0; index < Math.min(excess, idleActors.length); index += 1) {
-    const [key] = idleActors[index];
-    sessionActors.delete(key);
-    forceNextRunAgentKeys.delete(key);
+  const excess = idleActors.length - MAX_EMPTY_SESSION_ACTORS;
+  for (let index = 0; index < excess; index += 1) {
+    dropActor(idleActors[index][0]);
   }
 }
 
@@ -1490,7 +1492,7 @@ async function runLocalAgentBody(input, onEvent, signal, onProgress, options = {
     }
     return { response: startPendingAgentRun(input, agentEntry, onEvent, signal, onProgress) };
   }).catch((error) => {
-    if (actorIsIdle(actor)) sessionActors.delete(cacheKey);
+    if (actorIsIdle(actor)) dropActor(cacheKey);
     throw error;
   });
   const output = await admission.response;
@@ -4518,7 +4520,7 @@ async function evictAgent(cacheKey, agent, options = {}) {
     actor.agentEntry = null;
     actor.inbox = [];
     actor.steeringTurns.clear();
-    if (!options.keepActor && !actor.activeRun && !actor.subscriber) sessionActors.delete(cacheKey);
+    if (!options.keepActor && actorIsIdle(actor)) dropActor(cacheKey);
   }
   forceNextRunAgentKeys.delete(cacheKey);
   if (options.awaitDispose) await disposeAgentHandle(agent);
@@ -6274,8 +6276,7 @@ function evictAgents() {
       .filter(([, actor]) => actor.agentEntry && !actor.activeRun)
       .sort((a, b) => a[1].touchedAt - b[1].touchedAt)[0];
     if (!oldest) return;
-    sessionActors.delete(oldest[0]);
-    forceNextRunAgentKeys.delete(oldest[0]);
+    dropActor(oldest[0]);
     try {
       oldest[1].agentEntry.agent.close();
     } catch {}
