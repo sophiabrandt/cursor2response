@@ -171,14 +171,56 @@ describe("Bridge runtime ownership", () => {
 
   // Each reconnect must land later than the last lease grant, and the tool must outlive one full lease.
   it("renews a validated reconnect and preserves a long tool within its lease", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
+    // The reclaim timer is a real setTimeout, so it must run on the same clock as the lease deadline.
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    // Persisted agent state uses real fs I/O, so real work still needs real event-loop turns.
+    const yieldsUntil = async (predicate) => {
+      const deadline = performance.now() + 2000;
+      while (!predicate() && performance.now() < deadline) await new Promise((resolve) => setImmediate(resolve));
+      return predicate();
+    };
+    // Parking a tool call waits on the SDK batch timer, which only fires once the fake clock passes it.
+    const parkRun = async () => {
+      const run = waitingRun();
+      let parked = false;
+      void run.then(() => { parked = true; }, () => { parked = true; });
+      let advanced = false;
+      if (!await yieldsUntil(() => parked || (!advanced && vi.getTimerCount() > 0))) throw new Error("waiting run did not arm the SDK batch timer");
+      if (!parked && !advanced) {
+        advanced = true;
+        await vi.advanceTimersByTimeAsync(10);
+      }
+      if (!await yieldsUntil(() => parked)) throw new Error("waiting run did not park");
+      return run;
+    };
     try {
-      const fixture = await waitingRun();
+      const fixture = await parkRun();
+      const timersBeforeRenewal = vi.getTimerCount();
       await vi.advanceTimersByTimeAsync(110);
       await runLocalAgentBody({ ...fixture.input, requestId: "lease-renewal" });
+      // Renewing must replace the reclaim timer rather than leave the original one armed.
+      expect(vi.getTimerCount()).toBe(timersBeforeRenewal);
       await vi.advanceTimersByTimeAsync(110);
       await expect(runLocalAgentBody(fixture.continuation)).resolves.toMatchObject({ text: "completed" });
       expect(fixture.cancel).not.toHaveBeenCalled();
+
+      // Crossing the original deadline must reclaim an unrenewed lease: this shows the timer
+      // actually fires on the faked clock, not merely that the stored timestamp moved.
+      const unrenewed = await parkRun();
+      await vi.advanceTimersByTimeAsync(200);
+      expect(await yieldsUntil(() => unrenewed.cancel.mock.calls.length > 0)).toBe(true);
+      expect(unrenewed.cancel).toHaveBeenCalledOnce();
+      await expect(runLocalAgentBody(unrenewed.continuation)).rejects.toMatchObject({ status: 409, code: "cursor_sdk_pending_lease_expired" });
+
+      // A renewed lease that is never continued is reclaimed at the renewed deadline, not the old one.
+      const renewed = await parkRun();
+      await vi.advanceTimersByTimeAsync(110);
+      await runLocalAgentBody({ ...renewed.input, requestId: "lease-renewal-abandoned" });
+      await vi.advanceTimersByTimeAsync(100);
+      expect(renewed.cancel).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(110);
+      expect(await yieldsUntil(() => renewed.cancel.mock.calls.length > 0)).toBe(true);
+      expect(renewed.cancel).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();
     }

@@ -276,22 +276,22 @@ test("fallback HTTP failure preserves its status and the sticky route without re
 
 test("formats a short notify payload around the last user snippet", () => {
   expect(lastUserSnippet([
-    { role: "user", content: "[Tue 2026-09-08 22:21 GMT+8] Conversation info: ⟦openclaw:ctx⟧\n```json\n{\"sender\":{\"id\":\"8125678955\"}}\n```\n\n你好，我现在用了grok hybird，默认模型仍是cursor grok吗？" },
+    { role: "user", content: "[Thu 2026-01-01 00:00 GMT+0] Conversation info: ⟦openclaw:ctx⟧\n```json\n{\"sender\":{\"id\":\"1000000001\"}}\n```\n\nSynthetic fixture prompt" },
     { role: "user", content: "<<<BEGIN_OPENCLAW_INTERNAL_CONTEXT>>>\nConversation info" }
-  ])).toBe("你好，我现在用了grok hybird，默认模型仍是cursor grok吗？");
+  ])).toBe("Synthetic fixture prompt");
   expect(fallbackNotifyArgs({
     primaryModel: "cursor-primary", fallbackModel: "api-model",
-    sessionKey: "e098afb2-857e-44fd-aec2-7f444083f956:5",
+    sessionKey: "00000000-0000-4000-8000-000000000000:1",
     thisTurn: "recovered",
-    userSnippet: "你好，我现在用了grok hybird，默认模型仍是cursor grok吗？",
-    requestId: "resp_1313eeed0d87477cb14ccf57aaf55e1a"
+    userSnippet: "Synthetic fixture prompt",
+    requestId: "req_synthetic_fixture_0001"
   })).toEqual([
     "--title", "cursor-primary → api-model",
-    "--text", "你好，我现在用了grok hybird，默认模型仍是cursor grok吗？",
+    "--text", "Synthetic fixture prompt",
     "--level", "warn",
     "--source", "cursor2response",
-    "--field", "session=e098afb2-857e-44fd-aec2-7f444083f956:5",
-    "--field", "traceId=resp_1313eeed0d87477cb14ccf57aaf55e1a"
+    "--field", "session=00000000-0000-4000-8000-000000000000:1",
+    "--field", "traceId=req_synthetic_fixture_0001"
   ]);
 });
 

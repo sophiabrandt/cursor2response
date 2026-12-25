@@ -2,7 +2,6 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { once } from "node:events";
 import http from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -1064,7 +1063,20 @@ describe("Cursor SDK local-agent bridge", () => {
     };
     child.stdin.end(`${JSON.stringify(message)}\n`);
 
-    const [exitCode] = await once(child, "exit");
+    const exitCode = await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(new Error("generated MCP server did not exit"));
+      }, 3000);
+      child.on("error", (error) => {
+        clearTimeout(timeout);
+        reject(error);
+      });
+      child.on("exit", (code) => {
+        clearTimeout(timeout);
+        resolve(code);
+      });
+    });
     callbackServer.close();
 
     expect(exitCode).toBe(0);
@@ -1170,7 +1182,20 @@ describe("Cursor SDK local-agent bridge", () => {
     await callbackArrived;
     child.stdin.end();
 
-    const [exitCode] = await once(child, "exit");
+    const exitCode = await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        child.kill("SIGKILL");
+        reject(new Error("custom MCP forwarding server did not exit"));
+      }, 3000);
+      child.on("error", (error) => {
+        clearTimeout(timeout);
+        reject(error);
+      });
+      child.on("exit", (code) => {
+        clearTimeout(timeout);
+        resolve(code);
+      });
+    });
     callbackServer.close();
 
     expect(exitCode).toBe(0);

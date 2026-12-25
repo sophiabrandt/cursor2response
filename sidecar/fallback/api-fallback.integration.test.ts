@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import { json, text } from "node:stream/consumers";
+import { setTimeout as delay } from "node:timers/promises";
 
 const serverPath = fileURLToPath(new URL("../../dist/runtime/sidecar/server.js", import.meta.url));
 
@@ -301,6 +302,8 @@ async function stopChild(child: ChildProcess | undefined): Promise<void> {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   const exited = once(child, "exit");
   child.kill("SIGTERM");
+  if (await Promise.race([exited.then(() => true), delay(1_000).then(() => false)])) return;
+  child.kill("SIGKILL");
   await exited;
 }
 

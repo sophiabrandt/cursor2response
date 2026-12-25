@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 
 test('starts a detached local stack, reports it, and stops its processes', { timeout: 45000 }, async () => {
   const home = mkdtempSync(path.join(os.tmpdir(), 'local-launcher-'));
@@ -202,6 +203,9 @@ async function terminateFixtureProcesses(pids) {
     try { process.kill(pid, 'SIGKILL'); }
     catch (error) { if (error.code !== 'ESRCH') throw error; }
   }
-  // SIGKILL is delivered before this returns; the exit only needs the OS to reap the process.
-  while (!pids.every((pid) => !processIsAlive(pid))) await new Promise((resolve) => setImmediate(resolve));
+  for (let attempt = 0; attempt < 50; attempt++) {
+    if (pids.every((pid) => !processIsAlive(pid))) return;
+    await delay(20);
+  }
+  throw new Error('Fixture processes did not exit');
 }

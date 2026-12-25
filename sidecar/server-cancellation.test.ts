@@ -57,8 +57,6 @@ test("closes the SDK bridge request at the server deadline without a client disc
   const traceDirectory = await mkdtemp(path.join(tmpdir(), "cursor2response-sidecar-timeout-trace-"));
   const bridgeStarted = new Promise<void>((resolve) => { resolveBridgeStarted = resolve; });
   const bridgeClosed = new Promise<void>((resolve) => { resolveBridgeClosed = resolve; });
-  let bridgeClosedObserved = false;
-  bridgeClosed.then(() => { bridgeClosedObserved = true; });
   const bridge = createServer((request, response) => {
     if (request.method === "POST" && request.url === "/sdk/cancel") {
       cancelRequests += 1;
@@ -114,10 +112,17 @@ test("closes the SDK bridge request at the server deadline without a client disc
     });
     await Promise.all([firstChunk(client), bridgeStarted]);
 
-    // The failure trace is the terminal record of this request: once it exists, the bridge
-    // exchange and the request counts behind it are final.
-    const artifact = await readOnlyGzipArtifact(traceDirectory);
-    await waitFor(() => bridgeClosedObserved && bridgeRequestBody !== undefined && cancelRequests === 1 && bridgeRequests === 1);
+    // The 100 ms bridge deadline must close the SDK exchange promptly and stay quiet afterwards.
+    const closedPromptly = await Promise.race([
+      bridgeClosed.then(() => true),
+      delay(500).then(() => false)
+    ]);
+    if (!closedPromptly) console.error(Buffer.concat(childOutput).toString("utf8"));
+    expect(closedPromptly).toBe(true);
+    await delay(150);
+    expect(bridgeRequests).toBe(1);
+    expect(cancelRequests).toBe(1);
+    await waitFor(() => bridgeRequestBody !== undefined);
     expect(bridgeRequestBody).toMatchObject({
       clientSource: "openclaw"
     });
@@ -132,6 +137,7 @@ test("closes the SDK bridge request at the server deadline without a client disc
       sessionKey: bridgeRequestBody?.sessionKey,
       clientSource: "openclaw"
     });
+    const artifact = await readOnlyGzipArtifact(traceDirectory);
     expect(artifact).toMatchObject({
       request: {
         body: { model: "grok-4.6", stream: true, input: "Keep running" },
@@ -1127,6 +1133,8 @@ async function stopChild(child: ChildProcess | undefined): Promise<void> {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
   child.kill("SIGTERM");
+  if (await Promise.race([exited.then(() => true), delay(1_000).then(() => false)])) return;
+  child.kill("SIGKILL");
   await exited;
 }
 
@@ -1154,4 +1162,8 @@ async function waitFor(predicate: () => boolean): Promise<void> {
   await vi.waitFor(() => {
     if (!predicate()) throw new Error("Condition not met yet");
   }, { timeout: 1000, interval: 10 });
+}
+
+function delay(milliseconds: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
