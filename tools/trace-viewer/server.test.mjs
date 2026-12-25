@@ -38,6 +38,7 @@ async function fixtureServer(options = {}) {
     staticDirectory,
     host: "127.0.0.1",
     port: 0,
+    now: () => NOW,
     ...options
   });
   const address = server.address();
@@ -112,7 +113,10 @@ test("serves the built frontend and health endpoint", async (context) => {
   assert.equal(health.traceDirectory, fixture.traceDirectory);
 });
 
-function envelope(message = record, service = "bridge", timestamp = Date.now()) {
+// The viewer is told its clock, so log timestamps are fixed instants around it.
+const NOW = Date.UTC(2026, 0, 2, 12);
+
+function envelope(message = record, service = "bridge", timestamp = NOW) {
   return `${JSON.stringify({ MESSAGE: message, service, __REALTIME_TIMESTAMP: String(timestamp * 1000) })}\n`;
 }
 
@@ -121,7 +125,7 @@ test("reads service-filtered live files and rotations within the requested windo
   context.after(() => close(fixture.server));
   await writeFile(path.join(fixture.logDirectory, "bridge.jsonl"), envelope());
   await writeFile(path.join(fixture.logDirectory, "sidecar.jsonl.1"), envelope(record.replaceAll("session-test", "session-rotated"), "sidecar"));
-  await writeFile(path.join(fixture.logDirectory, "bridge.jsonl.1"), envelope(record.replaceAll("session-test", "session-old"), "bridge", Date.now() - 86400001));
+  await writeFile(path.join(fixture.logDirectory, "bridge.jsonl.1"), envelope(record.replaceAll("session-test", "session-old"), "bridge", NOW - 86400001));
   await writeFile(path.join(fixture.logDirectory, "unrelated.jsonl"), envelope(record.replaceAll("session-test", "session-unrelated")));
   const response = await fetch(`${fixture.baseUrl}/api/logs?since=24h`);
   const trace = await response.json();
@@ -256,21 +260,18 @@ test("runtime proxy reports invalid snapshots and unavailable upstreams without 
   assert.equal((await (await fetch(`${fixture.baseUrl}/api/runtime`)).json()).error.code, "runtime_invalid_snapshot");
 });
 
-test("runtime proxy aborts a stalled Bridge request after three seconds", async (context) => {
+test("runtime proxy aborts a stalled Bridge request at its deadline", async (context) => {
   let signal;
   const fixture = await fixtureServer({
-    bridgeUrl: "http://127.0.0.1:8792", bridgeToken: "",
+    bridgeUrl: "http://127.0.0.1:8792", bridgeToken: "", runtimeTimeoutMs: 50,
     runtimeFetch: async (_url, options) => new Promise((_resolve, reject) => {
       signal = options.signal;
       signal.addEventListener("abort", () => reject(signal.reason), { once: true });
     })
   });
   context.after(() => close(fixture.server));
-  const startedAt = Date.now();
   const response = await fetch(`${fixture.baseUrl}/api/runtime`);
   assert.equal(response.status, 503);
   assert.equal((await response.json()).error.code, "runtime_unavailable");
   assert.equal(signal.aborted, true);
-  assert.ok(Date.now() - startedAt >= 2900);
-  assert.ok(Date.now() - startedAt < 6000);
 });

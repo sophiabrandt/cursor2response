@@ -42,6 +42,20 @@ using that credential; those requests fail visibly instead of waiting for
 another session's pending tools. Correcting credentials and any necessary
 operational reset are outside transparent retry.
 
+## Retained Session State
+
+The Sidecar retains at most 4096 SDK session identities in an LRU map. Entries
+expire after six hours without reuse; reuse refreshes recency and the expiry
+clock. If initial Bridge streaming admission fails, a newly allocated identity
+is removed, while a previously retained Agent identity is preserved.
+
+The Bridge removes actors left with no clean Agent, active Run, or subscriber
+when admission fails. Empty actors expire after 30 minutes and are capped at
+128 idle entries using LRU order. Clean Agent handles retain their separate
+existing cap and eviction lifecycle. Active Runs are never evicted to satisfy
+these idle bounds. Test-only count/reset seams are not exposed through the
+runtime HTTP proxy schema.
+
 ## Actor And Cancellation Ownership
 
 One actor serializes admission, callback settlement, replacement, cancellation,

@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
@@ -9,7 +9,7 @@ import { createServer, type Server, type ServerResponse } from "node:http";
 import { json, text } from "node:stream/consumers";
 import { setTimeout as delay } from "node:timers/promises";
 
-const serverPath = fileURLToPath(new URL("../dist/runtime/sidecar/server.js", import.meta.url));
+const serverPath = fileURLToPath(new URL("../../dist/runtime/sidecar/server.js", import.meta.url));
 
 test.each([
   { stream: false, published: false, safe: true, model: "cursor-relay", recovered: false, generated: true, sdkSuccess: true },
@@ -308,10 +308,10 @@ async function stopChild(child: ChildProcess | undefined): Promise<void> {
 }
 
 async function waitForSidecar(port: number, child: ChildProcess, logs: Promise<string>): Promise<void> {
-  for (let attempt = 0; attempt < 100; attempt++) {
+  await vi.waitFor(async () => {
     if (child.exitCode !== null || child.signalCode !== null) throw new Error(await logs);
-    if (await fetch(`http://127.0.0.1:${port}/health`).then((response) => response.ok).catch(() => false)) return;
-    await delay(25);
-  }
-  throw new Error("Sidecar did not start");
+    if (!await fetch(`http://127.0.0.1:${port}/health`).then((response) => response.ok).catch(() => false)) {
+      throw new Error("Sidecar is not ready");
+    }
+  }, { timeout: 2500, interval: 25 });
 }

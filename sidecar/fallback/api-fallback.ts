@@ -3,10 +3,10 @@ import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { CursorSdkContextOverflowError } from "../core/cursor-sdk.ts";
-import { HttpError, withCors } from "../core/http.ts";
-import type { Deps } from "../core/types.ts";
-import type { SessionAffinityResolution } from "./session-affinity.ts";
+import { CursorSdkContextOverflowError } from "../../core/cursor-sdk.ts";
+import { HttpError } from "../../core/http.ts";
+import type { Deps } from "../../core/types.ts";
+import type { SessionAffinityResolution } from "../session-affinity.ts";
 import { observeFallbackResponse, type FallbackTrace } from "./fallback-trace.ts";
 import { guardFallbackStream } from "./fallback-stream.ts";
 
@@ -294,6 +294,6 @@ export class ApiFallbackRoute {
       if (this.request.signal.aborted) throw error;
       throw new HttpError("api-fallback request failed.", 502, "api_fallback_transport_failed");
     }
-    return withCors(observeFallbackResponse(guardFallbackStream(response), trace, this.request.inputs));
+    return observeFallbackResponse(guardFallbackStream(response), trace, this.request.inputs);
   }
 }

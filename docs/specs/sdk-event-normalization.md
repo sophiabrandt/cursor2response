@@ -11,9 +11,10 @@ the reasoning boundary between internal events and public protocols.
 
 ## Ownership
 
-`bridge/server.mjs` is the only supported raw SDK event
-consumer. `normalizeSdkEvent` validates and classifies each complete raw event
-before text, tool state, usage, or terminal state can affect the pending run.
+The Bridge (`bridge/server.mjs` and its `bridge/runtime/` modules) is the only
+supported raw SDK event consumer. `normalizeSdkEvent` validates and classifies
+each complete raw event before text, tool state, usage, or terminal state can
+affect the pending run.
 Protocol mappers must consume Bridge events instead of reading raw SDK messages.
 
 Normalization is atomic per raw event. If one assistant content block is

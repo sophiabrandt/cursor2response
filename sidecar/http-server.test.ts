@@ -66,3 +66,36 @@ test("cancels a response created after its client already disconnected", async (
     server.close();
   }
 });
+
+test("rejects a syntactically invalid Host header with 400 before invoking handler", async () => {
+  let admitted = false;
+  const server = createSidecarServer(async () => {
+    admitted = true;
+    return Response.json({ ok: true });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing TCP address");
+  try {
+    const result = await new Promise<{ status?: number; body: string }>((resolve, reject) => {
+      const client = request(`http://127.0.0.1:${address.port}/health`, {
+        method: "GET",
+        headers: { host: "bad host:notaport" }
+      }, (response) => {
+        let body = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk) => { body += chunk; });
+        response.on("end", () => resolve({ status: response.statusCode, body }));
+      });
+      client.on("error", reject);
+      client.end();
+    });
+    expect(result.status).toBe(400);
+    expect(JSON.parse(result.body).error.code).toBe("invalid_host");
+    expect(admitted).toBe(false);
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});

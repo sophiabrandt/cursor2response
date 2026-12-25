@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   collectCursorSdkOutput,
   createCursorSdkCompletion,
+  cursorSdkSessionCount,
+  resetCursorSdkSessionsForTests,
   isEmptyCursorSdkTurn,
   isTransientCursorSdkError
 } from "./cursor-sdk.ts";
@@ -10,6 +12,40 @@ import { prepareResponsesRequest } from "./openai.ts";
 import type { CursorTextEvent } from "./cursor.ts";
 
 describe("Cursor SDK harness", () => {
+  it("releases newly allocated session state when stream admission fails", async () => {
+    resetCursorSdkSessionsForTests();
+    const completion = await createCursorSdkCompletion(
+      { CURSOR_SDK_BRIDGE_URL: "http://bridge.test/sdk" },
+      {
+        now: () => new Date(),
+        randomUUID: () => crypto.randomUUID(),
+        fetch: async () => Response.json({ error: "admission failed" }, { status: 400 })
+      },
+      "cursor-test-key",
+      { prompt: { text: "Hello" }, sessionKey: "failed-admission" }
+    );
+    expect(cursorSdkSessionCount()).toBe(1);
+    await expect(collectCursorSdkOutput(completion.stream)).rejects.toBeDefined();
+    expect(cursorSdkSessionCount()).toBe(0);
+  });
+
+  it("bounds SDK session identities and refreshes reused entries as LRU", async () => {
+    resetCursorSdkSessionsForTests();
+    const deps = {
+      now: () => new Date(),
+      randomUUID: () => crypto.randomUUID(),
+      fetch: async () => Response.json({ text: "done", toolCalls: [], status: "completed" })
+    };
+    for (let index = 0; index < 4097; index += 1) {
+      const completion = await createCursorSdkCompletion(
+        { CURSOR_SDK_BRIDGE_URL: "http://bridge.test/sdk" }, deps,
+        "cursor-test-key", { prompt: { text: "Hello" }, sessionKey: `bound-${index}` }
+      );
+      await collectCursorSdkOutput(completion.stream);
+    }
+    expect(cursorSdkSessionCount()).toBe(4096);
+    resetCursorSdkSessionsForTests();
+  });
   it("rejects missing HTTP Bridge configuration before contacting Cursor", async () => {
     let requests = 0;
     for (const url of [undefined, "", "  "]) {

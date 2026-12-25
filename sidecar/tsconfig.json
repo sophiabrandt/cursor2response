@@ -21,7 +21,7 @@
     "allowImportingTsExtensions": true
   },
   "include": [
-    "*.ts",
+    "**/*.ts",
     "../core/**/*.ts"
   ]
 }

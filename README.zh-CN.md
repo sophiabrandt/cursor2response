@@ -21,7 +21,7 @@ cp .env.example .env
 openssl rand -hex 32
 ```
 
-将生成的随机字符串填入 `.env` 的 `CURSOR_SDK_BRIDGE_TOKEN`（用于网关内部 Sidecar 与 Bridge 间鉴权）。客户端可各自在请求头携带 Cursor Key；亦可在 `.env` 中指定 `CURSOR_API_KEY` 作为单用户部署的默认 Key。
+将随机字符串填入 `.env` 的 `CURSOR_SDK_BRIDGE_TOKEN`（Sidecar 与 Bridge 间鉴权）。客户端可在请求头携带自己的 Cursor Key。若配置 `CURSOR_API_KEY` 作为默认凭据，还必须设置独立的 `CURSOR2RESPONSE_API_TOKEN`（使用 `openssl rand -hex 32` 生成），客户端改为发送此网关令牌。不要复用令牌。通过代理或域名访问时，可在 `CURSOR2RESPONSE_ALLOWED_HOSTS` 中列出可信 Host。
 
 ```bash
 docker compose up -d --build
@@ -43,7 +43,9 @@ curl --fail http://127.0.0.1:6718/v1/models \
   -H "Authorization: Bearer $CURSOR_API_KEY"
 ```
 
-> **安全提示**：对外端口默认仅绑定 `127.0.0.1`。Trace Viewer 无内置鉴权，请勿直接暴露至公网；配置了默认 `CURSOR_API_KEY` 时，任何可访问 API 的客户端均可消耗该配额。完整配置与持久化备份见[本地部署指南](docs/runbooks/local-deployment.md)。
+> **安全提示**：对外端口默认仅绑定 `127.0.0.1`。Trace Viewer 无内置鉴权，请勿直接暴露至公网；默认 `CURSOR_API_KEY` 仅在客户端通过 `CURSOR2RESPONSE_API_TOKEN` 鉴权后使用；客户端仍可直接提供自己的 Cursor Key。完整配置与持久化备份见[本地部署指南](docs/runbooks/local-deployment.md)。
+
+> **升级提示**：未携带凭据或使用 `cursor-local` 占位符的请求现会返回 `401`，不再自动回退到默认 `CURSOR_API_KEY`。升级现有本地部署时，请在 `.env` 中配置 `CURSOR2RESPONSE_API_TOKEN` 并让客户端发送该网关令牌，或改为由客户端直接发送自己的 Cursor API Key。
 
 若当前网络需要代理才能访问 Cursor 服务，可在 `.env` 中配置标准 HTTP(S) 代理变量。Docker 宿主地址、HTTP/1.1 fallback、自定义 CA 与验收边界见[网络代理说明](docs/runbooks/local-deployment.md#network-proxy)。
 
@@ -131,7 +133,7 @@ Trace Viewer 将同一 Session 内的请求流转、Agent 迁移、SDK Run 生�
 
 | 特性 | 说明 |
 | --- | --- |
-| **会话复用** | 轮次间自动复用 SDK Agent，仅增量发送历史后缀，最大化保留服务端 prompt cache 机会。 |
+| **会话复用** | Responses 后续轮次复用 SDK Agent，仅发送缺失历史；Chat Completions 每个请求使用全新 Agent 并重放调用方提供的完整历史。 |
 | **同一 Run 内工具续接** | 客户端返回的工具结果直接结算原 SDK Run 挂起的回调，维持 SDK 内部 agent loop 完整。 |
 | **Native Steer** | 运行中的 Run 支持通过 `Run.steer()` 顺序接入新指令，无需中断当前执行。 |
 | **Trace Viewer** | 本地可视化面板，直观审计会话历史、上下文重放、工具耗时与运行时归属。 |

@@ -17,7 +17,7 @@ cp .env.example .env
 openssl rand -hex 32
 ```
 
-Put the generated value in `.env` as `CURSOR_SDK_BRIDGE_TOKEN`. Set `CURSOR_API_KEY` only if you want a single-user default; otherwise clients supply their own Cursor key. If the account belongs to multiple Cursor teams, set `CURSOR_TEAM_ID` to the intended team number so usage is attributed correctly; otherwise the SDK falls back to the default team. Keep this file private and do not reuse the Bridge token as a provider credential.
+Put a generated value in `.env` as `CURSOR_SDK_BRIDGE_TOKEN` for internal Sidecar-to-Bridge authentication. If setting `CURSOR_API_KEY` as the provider default, generate and configure a distinct `CURSOR2RESPONSE_API_TOKEN`; clients send this gateway token as Bearer or `x-api-key`. A non-placeholder credential supplied by a client remains accepted as its Cursor key. Keep `.env` private and never reuse tokens. API Host validation accepts loopback names by default; set comma-separated `CURSOR2RESPONSE_ALLOWED_HOSTS` only for intentional trusted proxy/domain access. POST requests require `application/json`, cross-origin Origin values are rejected, and browser CORS is disabled. If the account belongs to multiple Cursor teams, set `CURSOR_TEAM_ID` to the intended team number.
 
 ```bash
 docker compose up -d --build
@@ -32,6 +32,8 @@ The runtime proxy must return a current Bridge snapshot, including process ident
 The Compose file is the source of truth for volume names and container mount paths. Preserve the volumes that hold SDK HOME/checkpoints, Bridge indexes, optional fallback route markers, failure traces, and shared structured logs. Never mount the whole host HOME as a shortcut for client path compatibility.
 
 For an update, review the source changes and configuration, back up durable state when needed, then run:
+
+> **Upgrade note (credentials):** Requests with missing credentials or the `cursor-local` placeholder now return `401` instead of falling back to `CURSOR_API_KEY`. When upgrading an existing local deployment, either set `CURSOR2RESPONSE_API_TOKEN` in `.env` and update clients to send that gateway token, or have clients send their own Cursor API key directly.
 
 ```bash
 docker compose up -d --build

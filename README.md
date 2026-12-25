@@ -21,7 +21,7 @@ cp .env.example .env
 openssl rand -hex 32
 ```
 
-Set `CURSOR_SDK_BRIDGE_TOKEN` in `.env` to the generated random string (authenticates internal communication between Sidecar and Bridge). Clients can provide their own Cursor key per request, or you can optionally set `CURSOR_API_KEY` in `.env` as a single-user default. If your Cursor account belongs to multiple teams, set `CURSOR_TEAM_ID` in `.env` to attribute usage to the correct team; without it the SDK uses your default team.
+Set `CURSOR_SDK_BRIDGE_TOKEN` in `.env` to the generated random string (internal Sidecar-to-Bridge authentication). Clients may send their own Cursor key per request. If you configure `CURSOR_API_KEY` as the provider default, also set a distinct `CURSOR2RESPONSE_API_TOKEN` (generate with `openssl rand -hex 32`); clients then send that gateway token instead. Do not reuse either token. For intentional proxy/domain exposure, list trusted names in `CURSOR2RESPONSE_ALLOWED_HOSTS`. If your Cursor account belongs to multiple teams, set `CURSOR_TEAM_ID` in `.env` to attribute usage to the correct team.
 
 ```bash
 docker compose up -d --build
@@ -43,7 +43,9 @@ curl --fail http://127.0.0.1:6718/v1/models \
   -H "Authorization: Bearer $CURSOR_API_KEY"
 ```
 
-> **Security Note**: Published ports bind strictly to `127.0.0.1` by default. The Trace Viewer has no built-in authentication—do not expose it to untrusted networks. If a default `CURSOR_API_KEY` is set in `.env`, any client reaching the API can consume its quota. For configuration, updates, and volume backups, see the [local deployment guide](docs/runbooks/local-deployment.md).
+> **Security Note**: Published ports bind strictly to `127.0.0.1` by default. The Trace Viewer has no built-in authentication—do not expose it to untrusted networks. A configured default `CURSOR_API_KEY` is only used when a client authenticates with `CURSOR2RESPONSE_API_TOKEN`; clients can still provide their own Cursor key. For configuration, updates, and volume backups, see the [local deployment guide](docs/runbooks/local-deployment.md).
+
+> **Upgrade Note**: Missing credentials and the `cursor-local` placeholder now return `401` instead of falling back to `CURSOR_API_KEY`. When upgrading an existing local setup, either set `CURSOR2RESPONSE_API_TOKEN` in `.env` and send it from your client, or have clients send their own Cursor API key directly.
 
 If Cursor services require an outbound proxy, configure the standard HTTP(S) proxy variables in `.env`. Docker host addressing, HTTP/1.1 fallback, custom CA, and verification limits are covered in the [network proxy guide](docs/runbooks/local-deployment.md#network-proxy).
 
@@ -131,7 +133,7 @@ Screenshots use synthetic demo data. For session inspection and live log workflo
 
 | Capability | Summary |
 | --- | --- |
-| **Session reuse** | Follow-up turns reuse the SDK Agent, sending only the missing suffix to maximize provider prompt-cache hits. |
+| **Session reuse** | Responses follow-up turns reuse the SDK Agent, sending only the missing suffix; Chat Completions requests use fresh Agents and replay their full supplied history. |
 | **In-run tool continuation** | Tool results settle pending callbacks on the active SDK Run, keeping the internal agent loop intact. |
 | **Native steering** | Inject new instructions into an in-progress Run via `Run.steer()` with ordered handling and delivery receipts. |
 | **Trace Viewer** | Local visual interface to inspect session history, context replays, tool latencies, and runtime ownership. |

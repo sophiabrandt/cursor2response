@@ -128,7 +128,7 @@ export function createRuntimeReader(options = {}) {
       config ??= bridgeConfig(options);
       const response = await fetchRuntime(config.url, {
         headers: config.token ? { Authorization: `Bearer ${config.token}` } : {},
-        signal: AbortSignal.timeout(3000), redirect: "error"
+        signal: AbortSignal.timeout(options.runtimeTimeoutMs ?? 3000), redirect: "error"
       });
       if (!response.ok) throw new Error("Runtime request failed");
       const chunks = [];

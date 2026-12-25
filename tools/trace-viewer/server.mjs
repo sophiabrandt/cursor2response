@@ -270,7 +270,7 @@ export function createTraceViewerServer(options = {}) {
           throw new HttpError(400, "invalid_log_window", "Log window must be 1h, 6h, 24h, 3d, or 7d.");
         }
         let logs;
-        try { logs = await readLiveLogs(logDirectory, since, maxLogBytes); }
+        try { logs = await readLiveLogs(logDirectory, since, maxLogBytes, options.now?.()); }
         catch { throw new HttpError(503, "logs_unavailable", "The configured live log directory could not be read."); }
         result = json(parseTraceText(logs.text, {
           kind: "logs", name: "Live logs", since,
