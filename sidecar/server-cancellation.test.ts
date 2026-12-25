@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, readdir, rm, stat } from "node:fs/promises";
@@ -57,6 +57,8 @@ test("closes the SDK bridge request at the server deadline without a client disc
   const traceDirectory = await mkdtemp(path.join(tmpdir(), "cursor2response-sidecar-timeout-trace-"));
   const bridgeStarted = new Promise<void>((resolve) => { resolveBridgeStarted = resolve; });
   const bridgeClosed = new Promise<void>((resolve) => { resolveBridgeClosed = resolve; });
+  let bridgeClosedObserved = false;
+  bridgeClosed.then(() => { bridgeClosedObserved = true; });
   const bridge = createServer((request, response) => {
     if (request.method === "POST" && request.url === "/sdk/cancel") {
       cancelRequests += 1;
@@ -112,16 +114,10 @@ test("closes the SDK bridge request at the server deadline without a client disc
     });
     await Promise.all([firstChunk(client), bridgeStarted]);
 
-    const closedPromptly = await Promise.race([
-      bridgeClosed.then(() => true),
-      delay(500).then(() => false)
-    ]);
-    if (!closedPromptly) console.error(Buffer.concat(childOutput).toString("utf8"));
-    expect(closedPromptly).toBe(true);
-    await delay(150);
-    expect(bridgeRequests).toBe(1);
-    expect(cancelRequests).toBe(1);
-    await waitFor(() => bridgeRequestBody !== undefined);
+    // The failure trace is the terminal record of this request: once it exists, the bridge
+    // exchange and the request counts behind it are final.
+    const artifact = await readOnlyGzipArtifact(traceDirectory);
+    await waitFor(() => bridgeClosedObserved && bridgeRequestBody !== undefined && cancelRequests === 1 && bridgeRequests === 1);
     expect(bridgeRequestBody).toMatchObject({
       clientSource: "openclaw"
     });
@@ -136,7 +132,6 @@ test("closes the SDK bridge request at the server deadline without a client disc
       sessionKey: bridgeRequestBody?.sessionKey,
       clientSource: "openclaw"
     });
-    const artifact = await readOnlyGzipArtifact(traceDirectory);
     expect(artifact).toMatchObject({
       request: {
         body: { model: "grok-4.6", stream: true, input: "Keep running" },
@@ -215,14 +210,9 @@ test("does not capture a manual client disconnect", async () => {
     });
     await Promise.all([firstChunk(client), waitFor(() => bridgeRequests === 1)]);
     await waitFor(() => cancelRequests === 1);
-    await delay(200);
-    const trajectoryError = Buffer.concat(childOutput)
-      .toString("utf8")
-      .split(/\r?\n/)
-      .flatMap((line) => {
-        try { return [JSON.parse(line)]; } catch { return []; }
-      })
-      .find((record) => record.event === "trajectory_error");
+    // The sidecar reports the disconnect itself once the request is terminal.
+    await waitFor(() => childRecords(childOutput).some((record) => record.event === "trajectory_error"));
+    const trajectoryError = childRecords(childOutput).find((record) => record.event === "trajectory_error");
     expect(trajectoryError).toMatchObject({
       errorCode: "cursor_sdk_cancelled",
       phase: "public_response_stream",
@@ -1101,18 +1091,25 @@ async function startTestSidecar(bridgePort: number): Promise<{
   return { sidecar, sidecarPort, childOutput, traceDirectory };
 }
 
+function childRecords(childOutput: Buffer[]): Array<Record<string, unknown>> {
+  return Buffer.concat(childOutput)
+    .toString("utf8")
+    .split(/\r?\n/)
+    .flatMap((line) => {
+      try { return [JSON.parse(line) as Record<string, unknown>]; } catch { return []; }
+    });
+}
+
+// The sidecar is a separate process, so readiness is its own health answer.
 async function waitForSidecar(port: number, child: ChildProcess, output: Buffer[]): Promise<void> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
+  await vi.waitFor(async () => {
     if (child.exitCode !== null) {
       throw new Error(`Sidecar exited before startup (${child.exitCode}): ${Buffer.concat(output).toString("utf8")}`);
     }
-    try {
-      const response = await fetch(`http://${host}:${port}/health`);
-      if (response.ok) return;
-    } catch {}
-    await delay(25);
-  }
-  throw new Error(`Sidecar did not start: ${Buffer.concat(output).toString("utf8")}`);
+    if (!await fetch(`http://${host}:${port}/health`).then((response) => response.ok, () => false)) {
+      throw new Error("Sidecar is not ready");
+    }
+  }, { timeout: 2500, interval: 25 });
 }
 
 function childJsonRecords(output: Buffer[]): Array<Record<string, unknown>> {
@@ -1130,8 +1127,6 @@ async function stopChild(child: ChildProcess | undefined): Promise<void> {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
   child.kill("SIGTERM");
-  if (await Promise.race([exited.then(() => true), delay(1_000).then(() => false)])) return;
-  child.kill("SIGKILL");
   await exited;
 }
 
@@ -1148,24 +1143,15 @@ async function closeServer(server: Server): Promise<void> {
 }
 
 async function readOnlyGzipArtifact(directory: string): Promise<any> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
+  return vi.waitFor(async () => {
     const files = (await readdir(directory)).filter((name) => name.endsWith(".json.gz"));
-    if (files.length === 1) {
-      return JSON.parse(gunzipSync(await readFile(path.join(directory, files[0]))).toString("utf8"));
-    }
-    await delay(10);
-  }
-  throw new Error(`Expected one failure trace in ${directory}`);
-}
-
-function delay(milliseconds: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, milliseconds));
+    if (files.length !== 1) throw new Error(`Expected one failure trace in ${directory}`);
+    return JSON.parse(gunzipSync(await readFile(path.join(directory, files[0]))).toString("utf8"));
+  }, { timeout: 1000, interval: 10 });
 }
 
 async function waitFor(predicate: () => boolean): Promise<void> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
-    if (predicate()) return;
-    await delay(10);
-  }
-  throw new Error("Timed out waiting for condition");
+  await vi.waitFor(() => {
+    if (!predicate()) throw new Error("Condition not met yet");
+  }, { timeout: 1000, interval: 10 });
 }

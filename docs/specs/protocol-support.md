@@ -8,7 +8,7 @@ The supported runtime is the local Sidecar plus SDK Bridge:
 
 - `sidecar/server.ts` owns the public HTTP endpoints.
 - `core/` owns shared OpenAI protocol preparation and response shaping.
-- `bridge/server.mjs` owns the in-memory Cursor SDK Agent and pending-run state, plus the minimal on-disk index used to resume clean completed Agents.
+- `bridge/server.mjs` is the Bridge entry point: it owns the HTTP routes and process lifecycle and keeps the public exports. `bridge/runtime/` owns the in-memory Cursor SDK Agent and pending-run state, plus the minimal on-disk index used to resume clean completed Agents.
 - The Trace Viewer current-state tab reads the Bridge's authenticated runtime
   snapshot. It does not infer live pending ownership from historical journals;
   its availability and parsing do not affect the Responses path.

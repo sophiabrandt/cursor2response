@@ -7,7 +7,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { setTimeout as delay } from 'node:timers/promises';
 
 test('starts a detached local stack, reports it, and stops its processes', { timeout: 45000 }, async () => {
   const home = mkdtempSync(path.join(os.tmpdir(), 'local-launcher-'));
@@ -32,11 +31,7 @@ test('starts a detached local stack, reports it, and stops its processes', { tim
     const stopped = command('stop');
     assert.equal(stopped.status, 0, stopped.stderr);
     assert.equal(JSON.parse(stopped.stdout).status, 'stopped');
-    for (let attempt = 0; attempt < 50; attempt++) {
-      const alive = await fetch(`http://127.0.0.1:${port}/health`).then(() => true, () => false);
-      if (!alive) break;
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
+    // 'stop' reports success only after every managed pid has exited, so both ports must be closed now.
     await assert.rejects(fetch(`http://127.0.0.1:${port}/health`));
     await assert.rejects(fetch(`http://127.0.0.1:${state.bridgePort}/health`));
   } finally {
@@ -207,9 +202,6 @@ async function terminateFixtureProcesses(pids) {
     try { process.kill(pid, 'SIGKILL'); }
     catch (error) { if (error.code !== 'ESRCH') throw error; }
   }
-  for (let attempt = 0; attempt < 50; attempt++) {
-    if (pids.every((pid) => !processIsAlive(pid))) return;
-    await delay(20);
-  }
-  throw new Error('Fixture processes did not exit');
+  // SIGKILL is delivered before this returns; the exit only needs the OS to reap the process.
+  while (!pids.every((pid) => !processIsAlive(pid))) await new Promise((resolve) => setImmediate(resolve));
 }

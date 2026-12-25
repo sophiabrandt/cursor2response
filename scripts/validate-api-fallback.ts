@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parseArgs, parseEnv } from "node:util";
 import { CursorSdkContextOverflowError } from "../core/cursor-sdk.ts";
-import { ApiFallbackRoute, apiFallbackConfig } from "../sidecar/api-fallback.ts";
+import { ApiFallbackRoute, apiFallbackConfig } from "../sidecar/fallback/api-fallback.ts";
 import { parseSse } from "../core/sse.ts";
 
 const { values } = parseArgs({ options: { "env-file": { type: "string" }, "key-file": { type: "string" },

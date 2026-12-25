@@ -1,15 +1,16 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 
-const state = vi.hoisted(() => {
-  const directory = `/tmp/cursor2response-native-steering-${process.pid}-${Date.now()}`;
-  process.env.CURSOR_SDK_BRIDGE_AGENT_STATE_DIR = directory;
-  return { directory };
-});
-import {
+// The Bridge reads its state directory at import, so it is imported after the env is set.
+const state = vi.hoisted(() => ({ directory: "" }));
+state.directory = mkdtempSync(path.join(os.tmpdir(), "cursor2response-native-steering-"));
+process.env.CURSOR_SDK_BRIDGE_AGENT_STATE_DIR = state.directory;
+const {
   Agent, agentCacheKey, attachPendingAgentRun, consumePendingAgentRun, createPendingAgentRun,
   failPendingAgentRun, isRetryableSDKRunError, parkPendingToolCall, runLocalAgentBody
-} from "./server.mjs";
+} = await import("./server.mjs");
 import { isTransientCursorSdkError } from "../core/cursor-sdk.ts";
 import { prepareResponsesRequest, prepareResponsesFollowUpPrompt, responseToolContinuation } from "../core/openai.ts";
 

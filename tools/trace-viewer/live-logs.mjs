@@ -4,8 +4,7 @@ import path from 'node:path';
 
 export const logWindows = { '1h': 3600000, '6h': 21600000, '24h': 86400000, '3d': 259200000, '7d': 604800000 };
 
-export async function readLiveLogs(directory, since, maxBytes) {
-  const now = Date.now();
+export async function readLiveLogs(directory, since, maxBytes, now = Date.now()) {
   const names = (await readdir(directory, { withFileTypes: true }))
     .filter((entry) => entry.isFile() && /^(bridge|sidecar)\.jsonl(?:\.(?:[1-9]|1[0-5]))?$/.test(entry.name))
     .map((entry) => entry.name)

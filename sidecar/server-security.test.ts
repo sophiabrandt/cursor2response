@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import { fileURLToPath } from "node:url";
@@ -226,14 +226,12 @@ async function reservePort(): Promise<number> {
 }
 
 async function waitForSidecar(port: number, child: ChildProcess): Promise<void> {
-  for (let attempt = 0; attempt < 100; attempt += 1) {
+  await vi.waitFor(async () => {
     if (child.exitCode !== null) throw new Error(`Sidecar exited (${child.exitCode})`);
-    try {
-      if ((await fetch(`http://${host}:${port}/health`)).ok) return;
-    } catch { /* Wait for startup. */ }
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error("Sidecar did not start");
+    if (!await fetch(`http://${host}:${port}/health`).then((response) => response.ok).catch(() => false)) {
+      throw new Error("Sidecar is not ready");
+    }
+  }, { timeout: 2500, interval: 25 });
 }
 
 async function stopChild(child: ChildProcess | undefined): Promise<void> {

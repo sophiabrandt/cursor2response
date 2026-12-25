@@ -57,7 +57,7 @@ import {
   failureTraceStoreOptionsFromEnv,
   initializeFailureTraceStore,
   type FailureTraceCapture
-} from "./failure-trace.ts";
+} from "./fallback/failure-trace.ts";
 import { resolveSessionAffinity, type SessionAffinityResolution } from "./session-affinity.ts";
 import {
   API_FALLBACK_MODEL,
@@ -65,7 +65,7 @@ import {
   ApiFallbackRoute,
   apiFallbackConfig,
   isApiFallbackModel
-} from "./api-fallback.ts";
+} from "./fallback/api-fallback.ts";
 
 const HOST = process.env.HOST?.trim() || "127.0.0.1";
 const DEFAULT_PORT = 8787;

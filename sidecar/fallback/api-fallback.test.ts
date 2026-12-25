@@ -1,10 +1,9 @@
-import { setTimeout as delay } from "node:timers/promises";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { CursorSdkContextOverflowError } from "../core/cursor-sdk.ts";
-import { HttpError } from "../core/http.ts";
+import { CursorSdkContextOverflowError } from "../../core/cursor-sdk.ts";
+import { HttpError } from "../../core/http.ts";
 import { API_FALLBACK_MODEL, ApiFallbackRoute, apiFallbackConfig, fallbackNotifyArgs, isApiFallbackModel, lastUserSnippet, type ApiFallbackConfig, type ApiFallbackRequest } from "./api-fallback.ts";
 import { observeFallbackResponse } from "./fallback-trace.ts";
 
@@ -141,7 +140,6 @@ test("a missing notification executable cannot fail recovery", async () => {
     const route = new ApiFallbackRoute({ ...config, notifyCommand: path.join(config.stateDirectory, "missing-command") },
       request, () => {}, async () => Response.json({ status: "completed", output: [] }));
     expect((await route.recover(new CursorSdkContextOverflowError("SDK compacted", true), false))?.ok).toBe(true);
-    await delay(30);
   });
 });
 
@@ -326,9 +324,11 @@ test.each([false, true])("notifies with the last user prompt during tool continu
       (async () => Response.json({ id: "resp-mp", object: "response", status: "completed", output: [] })));
     await (await create().recover(new CursorSdkContextOverflowError("SDK compacted", true), published))?.text();
     await (await create().initialResponse())!.text();
-    for (let i = 0; i < 50 && !(await readFile(notifyLog, "utf8").catch(() => "")).includes("session=session-one"); i++) {
-      await delay(20);
-    }
+    await vi.waitFor(async () => {
+      if (!(await readFile(notifyLog, "utf8").catch(() => "")).includes("session=session-one")) {
+        throw new Error("Notification was not delivered");
+      }
+    }, { timeout: 1000, interval: 20 });
     const lines = (await readFile(notifyLog, "utf8")).trim().split("\n");
     expect(lines).toHaveLength(1);
     expect(lines[0]).toContain("session=session-one");

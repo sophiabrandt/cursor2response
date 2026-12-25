@@ -1,6 +1,6 @@
 import { Buffer } from "node:buffer";
-import { HttpError } from "../core/http.ts";
-import { responseFailedEvent } from "../core/openai.ts";
+import { HttpError } from "../../core/http.ts";
+import { responseFailedEvent } from "../../core/openai.ts";
 
 const MAX_PENDING_BYTES = 16 * 1024 * 1024;
 

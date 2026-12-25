@@ -169,13 +169,19 @@ describe("Bridge runtime ownership", () => {
     expect(runtimeSnapshot().recentTerminations).toContainEqual(expect.objectContaining({ executionId: fixture.output.executionID, reason: "lease_expired" }));
   });
 
+  // Each reconnect must land later than the last lease grant, and the tool must outlive one full lease.
   it("renews a validated reconnect and preserves a long tool within its lease", async () => {
-    const fixture = await waitingRun();
-    await new Promise((resolve) => setTimeout(resolve, 110));
-    await runLocalAgentBody({ ...fixture.input, requestId: "lease-renewal" });
-    await new Promise((resolve) => setTimeout(resolve, 110));
-    await expect(runLocalAgentBody(fixture.continuation)).resolves.toMatchObject({ text: "completed" });
-    expect(fixture.cancel).not.toHaveBeenCalled();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const fixture = await waitingRun();
+      await vi.advanceTimersByTimeAsync(110);
+      await runLocalAgentBody({ ...fixture.input, requestId: "lease-renewal" });
+      await vi.advanceTimersByTimeAsync(110);
+      await expect(runLocalAgentBody(fixture.continuation)).resolves.toMatchObject({ text: "completed" });
+      expect(fixture.cancel).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("releases actor ownership when SDK cancellation does not settle", async () => {

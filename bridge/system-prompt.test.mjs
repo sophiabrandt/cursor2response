@@ -1,16 +1,23 @@
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
-const state = vi.hoisted(() => {
-  const previous = process.env.CURSOR_SDK_BRIDGE_AGENT_STATE_DIR;
-  const directory = `/tmp/cursor2response-system-prompt-test-${process.pid}-${Date.now()}`;
-  process.env.CURSOR_SDK_BRIDGE_AGENT_STATE_DIR = directory;
-  return { previous, directory };
+// Persisted agent state expires by age, so these tests read every clock as PERSISTED_AT.
+const PERSISTED_AT = Date.UTC(2026, 0, 1);
+vi.hoisted(() => {
+  class PinnedDate extends Date {
+    static now() { return PERSISTED_AT; }
+  }
+  vi.stubGlobal("Date", PinnedDate);
 });
+const state = vi.hoisted(() => ({ previous: process.env.CURSOR_SDK_BRIDGE_AGENT_STATE_DIR, directory: "" }));
+state.directory = mkdtempSync(path.join(os.tmpdir(), "cursor2response-system-prompt-test-"));
+process.env.CURSOR_SDK_BRIDGE_AGENT_STATE_DIR = state.directory;
 
-import { Agent, agentCacheKey, localAgentCreateOptions, runLocalAgentBody } from "./server.mjs";
+// The Bridge reads its state directory at import, so it is imported after the env is set.
+const { Agent, agentCacheKey, localAgentCreateOptions, runLocalAgentBody } = await import("./server.mjs");
 import { prepareResponsesRequest } from "../core/openai.ts";
 import { collectCursorSdkOutput, createCursorSdkCompletion, isTransientCursorSdkError } from "../core/cursor-sdk.ts";
 
@@ -67,7 +74,7 @@ function seedCleanState(input, systemPrompt) {
     cacheKey: agentCacheKey(input),
     sdkAgentId: "persisted-system-prompt-agent",
     model: input.model,
-    updatedAt: Date.now(),
+    updatedAt: PERSISTED_AT,
     dirty: false,
     systemPromptFingerprint: systemPrompt === undefined
       ? null
