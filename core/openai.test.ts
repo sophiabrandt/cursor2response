@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { HttpError } from "./http.ts";
 import {
   EMPTY_RESPONSES_TURN_MESSAGE,
-  chatToolResults,
   isEmptyResponsesTurn,
   prepareChatRequest,
   prepareOpencodeSdkChatRequest,
@@ -317,20 +316,6 @@ describe("OpenAI compatibility adapter", () => {
       { input: [{ type: "function_call_output", call_id: "call-previous", output: "done" }] },
       { previousOutput: [{ type: "function_call", call_id: "call-previous", name: "read", arguments: "{}" }] }
     )).toBe(true);
-  });
-
-  it("collects only the contiguous trailing Chat tool results", () => {
-    expect(chatToolResults({
-      messages: [
-        { role: "tool", tool_call_id: "old", content: "old result" },
-        { role: "assistant", content: "continue" },
-        { role: "tool", tool_call_id: "call-1", content: "first" },
-        { role: "tool", tool_call_id: "call-2", content: "second" }
-      ]
-    })).toEqual([
-      { callId: "call-1", output: "first" },
-      { callId: "call-2", output: "second" }
-    ]);
   });
 
   it("preserves bridge status and code in terminal Responses failures", () => {

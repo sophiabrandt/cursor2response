@@ -75,21 +75,6 @@ export interface OpenAiToolCall {
   };
 }
 
-export function chatToolResults(body: unknown): CursorSdkToolResult[] {
-  const messages = (body as { messages?: unknown[] } | null)?.messages;
-  if (!Array.isArray(messages)) return [];
-  const results: CursorSdkToolResult[] = [];
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const item = messages[index];
-    if (!isRecord(item) || item.role !== "tool") break;
-    results.push({
-      callId: typeof item.tool_call_id === "string" ? item.tool_call_id : undefined,
-      output: item.content
-    });
-  }
-  return results.reverse();
-}
-
 export function responseToolResults(body: unknown): CursorSdkToolResult[] {
   return responseToolContinuation(body).results;
 }
