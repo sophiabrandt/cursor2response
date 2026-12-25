@@ -45,6 +45,8 @@ curl --fail http://127.0.0.1:6718/v1/models \
 
 > **Security Note**: Published ports bind strictly to `127.0.0.1` by default. The Trace Viewer has no built-in authentication—do not expose it to untrusted networks. A configured default `CURSOR_API_KEY` is only used when a client authenticates with `CURSOR2RESPONSE_API_TOKEN`; clients can still provide their own Cursor key. For configuration, updates, and volume backups, see the [local deployment guide](docs/runbooks/local-deployment.md).
 
+> **Upgrade Note**: Missing credentials and the `cursor-local` placeholder now return `401` instead of falling back to `CURSOR_API_KEY`. When upgrading an existing local setup, either set `CURSOR2RESPONSE_API_TOKEN` in `.env` and send it from your client, or have clients send their own Cursor API key directly.
+
 If Cursor services require an outbound proxy, configure the standard HTTP(S) proxy variables in `.env`. Docker host addressing, HTTP/1.1 fallback, custom CA, and verification limits are covered in the [network proxy guide](docs/runbooks/local-deployment.md#network-proxy).
 
 ## Connect a client

@@ -33,6 +33,8 @@ The Compose file is the source of truth for volume names and container mount pat
 
 For an update, review the source changes and configuration, back up durable state when needed, then run:
 
+> **Upgrade note (credentials):** Requests with missing credentials or the `cursor-local` placeholder now return `401` instead of falling back to `CURSOR_API_KEY`. When upgrading an existing local deployment, either set `CURSOR2RESPONSE_API_TOKEN` in `.env` and update clients to send that gateway token, or have clients send their own Cursor API key directly.
+
 ```bash
 docker compose up -d --build
 docker compose ps

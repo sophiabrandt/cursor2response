@@ -45,6 +45,8 @@ curl --fail http://127.0.0.1:6718/v1/models \
 
 > **安全提示**：对外端口默认仅绑定 `127.0.0.1`。Trace Viewer 无内置鉴权，请勿直接暴露至公网；默认 `CURSOR_API_KEY` 仅在客户端通过 `CURSOR2RESPONSE_API_TOKEN` 鉴权后使用；客户端仍可直接提供自己的 Cursor Key。完整配置与持久化备份见[本地部署指南](docs/runbooks/local-deployment.md)。
 
+> **升级提示**：未携带凭据或使用 `cursor-local` 占位符的请求现会返回 `401`，不再自动回退到默认 `CURSOR_API_KEY`。升级现有本地部署时，请在 `.env` 中配置 `CURSOR2RESPONSE_API_TOKEN` 并让客户端发送该网关令牌，或改为由客户端直接发送自己的 Cursor API Key。
+
 若当前网络需要代理才能访问 Cursor 服务，可在 `.env` 中配置标准 HTTP(S) 代理变量。Docker 宿主地址、HTTP/1.1 fallback、自定义 CA 与验收边界见[网络代理说明](docs/runbooks/local-deployment.md#network-proxy)。
 
 ## 接入客户端
