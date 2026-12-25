@@ -545,6 +545,8 @@ function takePendingNarration(pending) {
 }
 
 const sessionActors = new Map();
+const MAX_EMPTY_SESSION_ACTORS = 128;
+const EMPTY_ACTOR_TTL_MS = 30 * 60 * 1000;
 const retiredToolCalls = new Map();
 const recentRunTerminations = [];
 const runtimeStartedAt = new Date().toISOString();
@@ -595,6 +597,8 @@ export {
   consumePendingAgentRun,
   cancelAgentRequest,
   runtimeSnapshot,
+  sessionActorCountForTests,
+  resetSessionActorsForTests,
   createPendingAgentRun,
   detachPendingAgentSubscriber,
   failPendingAgentRun,
@@ -1032,10 +1036,22 @@ async function runLocalAgent(input, onEvent, signal, onProgress) {
   return runLocalAgentUnlocked(input, onEvent, signal, onProgress, { deferTerminalAck: true });
 }
 
+function sessionActorCountForTests() {
+  return sessionActors.size;
+}
+
+function resetSessionActorsForTests() {
+  sessionActors.clear();
+  forceNextRunAgentKeys.clear();
+}
+
 function sessionActor(cacheKey) {
+  pruneSessionActors();
   let actor = sessionActors.get(cacheKey);
   if (actor) {
+    sessionActors.delete(cacheKey);
     actor.touchedAt = Date.now();
+    sessionActors.set(cacheKey, actor);
     return actor;
   }
   actor = {
@@ -1050,7 +1066,27 @@ function sessionActor(cacheKey) {
     touchedAt: Date.now()
   };
   sessionActors.set(cacheKey, actor);
+  pruneSessionActors();
   return actor;
+}
+
+function actorIsIdle(actor) {
+  return !actor.agentEntry && !actor.activeRun && !actor.subscriber;
+}
+
+function pruneSessionActors(now = Date.now()) {
+  for (const [key, actor] of sessionActors) {
+    if (actorIsIdle(actor) && now - actor.touchedAt >= EMPTY_ACTOR_TTL_MS) {
+      sessionActors.delete(key);
+      forceNextRunAgentKeys.delete(key);
+    }
+  }
+  const idleActors = [...sessionActors.entries()].filter(([, actor]) => actorIsIdle(actor));
+  while (idleActors.length > MAX_EMPTY_SESSION_ACTORS) {
+    const [key] = idleActors.shift();
+    sessionActors.delete(key);
+    forceNextRunAgentKeys.delete(key);
+  }
 }
 
 function trajectorySessionState(sessionKey) {
@@ -1443,6 +1479,9 @@ async function runLocalAgentBody(input, onEvent, signal, onProgress, options = {
       agentEntry = await getAgent(input, signal, actor);
     }
     return { response: startPendingAgentRun(input, agentEntry, onEvent, signal, onProgress) };
+  }).catch((error) => {
+    if (actorIsIdle(actor)) sessionActors.delete(cacheKey);
+    throw error;
   });
   const output = await admission.response;
   if (options.deferTerminalAck !== true) {
@@ -6219,6 +6258,7 @@ function activeAgentCount() {
 }
 
 function evictAgents() {
+  pruneSessionActors();
   while (activeAgentCount() > maxAgents) {
     const oldest = [...sessionActors.entries()]
       .filter(([, actor]) => actor.agentEntry && !actor.activeRun)

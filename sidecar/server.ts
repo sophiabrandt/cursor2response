@@ -1,9 +1,8 @@
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createSidecarServer } from "./http-server.ts";
 import type { CursorTextEvent, CursorUsage } from "../core/cursor.ts";
 import { errorResponse, HttpError, json, notFound, openAiError, sseResponse, unauthorized } from "../core/http.ts";
 import {
-  chatToolResults,
   chatChunk,
   chatCompletionResponse,
   chatUsageChunk,
@@ -214,17 +213,24 @@ function sdkSessionOwner(apiKey: string): string {
  * is absent or the local placeholder literal (`cursor-local`), in which case we
  * fall back to `CURSOR_API_KEY` from the environment.
  */
+function constantTimeEqual(left: string, right: string): boolean {
+  const a = createHash("sha256").update(left).digest();
+  const b = createHash("sha256").update(right).digest();
+  return timingSafeEqual(a, b) && left.length === right.length;
+}
+
 function resolveApiKey(request: Request): string {
-  // Anthropic clients (Claude Code) send the key as `x-api-key`; OpenAI clients use
-  // `Authorization: Bearer`. Either source, with `cursor-local`/empty falling back to the
-  // env key (Credential Manager).
+  const configuredKey = (process.env.CURSOR_API_KEY || "").trim();
+  const gatewayToken = (process.env.CURSOR2RESPONSE_API_TOKEN || "").trim();
   const apiKeyHeader = (request.headers.get("x-api-key") || "").trim();
   const authorization = request.headers.get("authorization") || "";
   const match = /^Bearer\s+(.+)$/i.exec(authorization.trim());
   const bearer = match ? match[1].trim() : "";
   const candidate = apiKeyHeader || bearer;
+  if (gatewayToken && candidate && constantTimeEqual(candidate, gatewayToken)) return configuredKey;
   if (candidate && candidate !== LOCAL_API_KEY_LITERAL) return candidate;
-  return (process.env.CURSOR_API_KEY || "").trim();
+  if (configuredKey && gatewayToken) return "";
+  return configuredKey;
 }
 
 async function cursorModelSelection(requestedModel: string, body: unknown, apiKey?: string): Promise<{ id: string }> {
@@ -409,6 +415,11 @@ async function handleChatCompletions(request: Request): Promise<Response> {
   const id = `chatcmpl_${crypto.randomUUID().replaceAll("-", "")}`;
   const created = Math.floor(deps.now().getTime() / 1000);
 
+  const session: SessionAffinityResolution = {
+    key: `chat-${crypto.randomUUID()}`,
+    source: "chat_request_isolation",
+    sessionHeaders: []
+  };
   return handleSdkRoute(
     "chat",
     request,
@@ -416,9 +427,8 @@ async function handleChatCompletions(request: Request): Promise<Response> {
     apiKey,
     id,
     created,
-    chatIncrementalPrompt(body, cursorModel),
-    sessionAffinity(request),
-    chatToolResults(body)
+    undefined,
+    session
   );
 }
 
@@ -548,42 +558,6 @@ function retryingSdkStream(
       }
     }
   };
-}
-
-/**
- * The incremental "new turn" for a follow-up chat request: every message after the last
- * assistant message. Returned as a CursorPrompt so a still-cached SDK agent receives only
- * the new turn instead of the whole conversation. Undefined on the first turn (no prior
- * assistant) — then the bridge uses the full prompt.
- */
-function chatIncrementalPrompt(
-  body: unknown,
-  cursorModel: { id: string }
-): ReturnType<typeof prepareChatRequest>["prompt"] | undefined {
-  const messages = (body as { messages?: Array<{ role?: string }> } | null)?.messages;
-  if (!Array.isArray(messages) || messages.length === 0) return undefined;
-  let lastAssistant = -1;
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    if (messages[i]?.role === "assistant") {
-      lastAssistant = i;
-      break;
-    }
-  }
-  if (lastAssistant < 0 || lastAssistant >= messages.length - 1) return undefined;
-  const leadingInstructions = messages
-    .slice(0, lastAssistant)
-    .filter((message) => message?.role === "system" || message?.role === "developer");
-  const tail = [...leadingInstructions, ...messages.slice(lastAssistant + 1)];
-  try {
-    const deltaBody = {
-      ...(body as Record<string, unknown>),
-      messages: tail,
-      stream: false
-    };
-    return prepareChatRequest(deltaBody as Parameters<typeof prepareChatRequest>[0], cursorModel).prompt;
-  } catch {
-    return undefined;
-  }
 }
 
 function responsesIncrementalPrompt(
@@ -1423,15 +1397,25 @@ async function captureFailureTrace(
 // ---------------------------------------------------------------------------
 
 async function route(request: Request, port: number): Promise<Response> {
-  if (request.method === "OPTIONS") {
-    return new Response(null, {
-      status: 204,
-      headers: {
-        "access-control-allow-origin": "*",
-        "access-control-allow-methods": "GET,POST,DELETE,OPTIONS",
-        "access-control-allow-headers": "authorization,content-type,x-api-key"
-      }
-    });
+  try {
+    const url = new URL(request.url);
+    const allowedHosts = (process.env.CURSOR2RESPONSE_ALLOWED_HOSTS || "").split(",").map((host) => host.trim().toLowerCase()).filter(Boolean);
+    const hostHeader = (request.headers.get("host") || "").toLowerCase();
+    const hostname = url.hostname.toLowerCase();
+    const loopback = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]";
+    if ((!loopback && !allowedHosts.includes(url.host.toLowerCase()) && !allowedHosts.includes(hostname)) || (hostHeader && hostHeader !== url.host.toLowerCase() && !allowedHosts.includes(hostHeader))) {
+      throw new HttpError("Unexpected Host header.", 400, "invalid_host");
+    }
+    const origin = request.headers.get("origin");
+    if (origin && new URL(origin).origin !== url.origin) throw new HttpError("Cross-origin requests are not allowed.", 403, "cross_origin_request");
+    if (request.method === "OPTIONS") return new Response(null, { status: 403 });
+    const pathname = url.pathname.replace(/\/+$/, "") || "/";
+    const isPostEndpoint = ["/v1/responses", "/v1/chat/completions", "/v1/messages", "/v1/messages/count_tokens"].includes(pathname);
+    if (request.method === "POST" && isPostEndpoint && !/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") || "")) {
+      throw new HttpError("Content-Type must be application/json.", 415, "unsupported_media_type");
+    }
+  } catch (error) {
+    return errorResponse(error);
   }
 
   const url = new URL(request.url);

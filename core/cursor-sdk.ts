@@ -124,6 +124,26 @@ type ToolCallDecision = boolean | string;
 
 const sdkSessions = new Map<string, CursorSdkSession>();
 const SDK_SESSION_TTL_MS = 6 * 60 * 60 * 1000;
+const MAX_SDK_SESSIONS = 4096;
+
+export function cursorSdkSessionCount(): number {
+  return sdkSessions.size;
+}
+
+export function resetCursorSdkSessionsForTests(): void {
+  sdkSessions.clear();
+}
+
+function pruneSdkSessions(now: number): void {
+  for (const [key, session] of sdkSessions) {
+    if (session.updatedAt + SDK_SESSION_TTL_MS < now) sdkSessions.delete(key);
+  }
+  while (sdkSessions.size > MAX_SDK_SESSIONS) {
+    const oldest = sdkSessions.keys().next().value as string | undefined;
+    if (oldest === undefined) break;
+    sdkSessions.delete(oldest);
+  }
+}
 const DEFAULT_SDK_BRIDGE_REQUEST_TIMEOUT_MS = 310_000;
 const SDK_TOOL_RETRY_ATTEMPTS = 3;
 const TERMINAL_SDK_ERROR_CODES = new Set([
@@ -285,14 +305,14 @@ export async function createCursorSdkCompletion(
     throw new HttpError("CURSOR_SDK_BRIDGE_URL is required for the local SDK Bridge.", 500, "cursor_sdk_bridge_missing");
   }
   const now = deps.now();
-  pruneSessions(now.getTime());
+  pruneSdkSessions(now.getTime());
   const sessionIdentity = await sdkSessionIdentity(apiKey, input.sessionKey || "default", input.sessionOwnerKey);
   const session = sdkSessions.get(sessionIdentity.id);
   const agentId = session?.agentId || newLocalSdkAgentId(deps.randomUUID());
   const runId = newLocalSdkRunId(deps.randomUUID());
   const updatedAt = deps.now();
 
-  sdkSessions.set(sessionIdentity.id, { agentId, updatedAt: updatedAt.getTime() });
+  const isNewSession = !session;
 
   const images = sdkImages(input.prompt.images);
   const incrementalImages = sdkImages(input.incrementalPrompt?.images);
@@ -340,12 +360,21 @@ export async function createCursorSdkCompletion(
     signal: input.signal
   };
 
-  return {
-    agentId,
-    runId,
-    sessionKey: sessionIdentity.id,
-    stream: streamCursorLocalSdkBridgeRunWithRetry(env, deps, apiKey, runInput)
-  };
+  const stream = (async function* () {
+    try {
+      yield* streamCursorLocalSdkBridgeRunWithRetry(env, deps, apiKey, runInput);
+    } catch (error) {
+      if (isNewSession && sdkSessions.get(sessionIdentity.id)?.agentId === agentId) {
+        sdkSessions.delete(sessionIdentity.id);
+      }
+      throw error;
+    }
+  })();
+  if (session) sdkSessions.delete(sessionIdentity.id);
+  sdkSessions.set(sessionIdentity.id, { agentId, updatedAt: updatedAt.getTime() });
+  pruneSdkSessions(updatedAt.getTime());
+
+  return { agentId, runId, sessionKey: sessionIdentity.id, stream };
 }
 
 export async function collectCursorSdkOutput(stream: AsyncIterable<CursorTextEvent>): Promise<CursorCollectedOutput> {
@@ -1278,12 +1307,6 @@ async function sdkSessionIdentity(
     ownerHash,
     sessionHash
   };
-}
-
-function pruneSessions(now: number) {
-  for (const [key, session] of sdkSessions) {
-    if (session.updatedAt + SDK_SESSION_TTL_MS < now) sdkSessions.delete(key);
-  }
 }
 
 function newLocalSdkAgentId(uuid: string): string {

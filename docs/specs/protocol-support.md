@@ -31,6 +31,8 @@ Responses is the primary OpenAI compatibility target. Codex and OpenClaw are the
 
 Chat Completions and Anthropic Messages remain compatibility endpoints on a best-effort basis. They may reuse shared Bridge primitives and naturally receive shared behavior changes, but Responses work does not require endpoint-specific Chat or Messages alignment or acceptance testing unless that scope is explicitly requested.
 
+Chat Completions is best effort and stateless across HTTP requests: each request gets a fresh SDK Agent and replays its supplied message history; caller session identifiers and tool-result fields do not attach it to a prior Agent or pending Run. This isolates requests from fabricated history but does not authenticate transcript authorship or establish complete protocol conformance. Anthropic Messages also uses a fresh Agent per request.
+
 Compatibility means the documented primary workflows are supported. It does not imply complete conformance with every upstream parameter or behavior. User-visible coverage and known limitations remain in [`README.md`](../../README.md).
 
 ## Assistant message phases
@@ -78,6 +80,21 @@ support from catalog metadata alone or silently replace it with 256k. See
 - Shared primitive changes must not introduce a second Chat- or Messages-only state path solely to preserve historical behavior.
 - Protocol errors remain explicit. Unsupported semantics must not silently degrade to prompt guidance where the public endpoint promises hard enforcement.
 - Automated regression tests are required for deterministic contracts. Codex and OpenClaw harness validation is required for changes whose correctness depends on real transcript or cancellation behavior.
+
+## HTTP admission
+
+The Sidecar accepts loopback Host values by default; `CURSOR2RESPONSE_ALLOWED_HOSTS` explicitly adds trusted names for proxy/domain deployments. POST requires `application/json`, and supplied Origin values must match the request origin. OPTIONS is rejected and responses emit no CORS allow-origin header. When `CURSOR_API_KEY` is configured, fallback to it requires the distinct `CURSOR2RESPONSE_API_TOKEN` via Bearer or `x-api-key`; otherwise missing/`cursor-local` credentials are unauthorized. Non-placeholder caller-supplied Cursor keys remain supported.
+
+## Retained SDK and Bridge state
+
+Sidecar SDK session identities are bounded to 4096 LRU entries and expire after
+six hours without reuse. Newly allocated identities are removed when initial
+Bridge stream admission fails; reused identities are preserved on later
+request failure. Bridge actors with no Agent, active Run, or subscriber are
+removed after failed admission, expire after 30 minutes, and are bounded to 128
+idle entries. Existing clean-Agent limits remain separate, and active Runs are
+not evicted for these idle bounds. See
+[`sdk-executor-lifecycle.md`](sdk-executor-lifecycle.md).
 
 ## HTTP transport
 

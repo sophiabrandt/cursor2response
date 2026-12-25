@@ -90,7 +90,7 @@ export function createSidecarServer(handler: (request: Request) => Promise<Respo
         const hasBody = incoming.method !== "GET" && incoming.method !== "HEAD";
         const body = hasBody ? await readBody(incoming) : undefined;
         controller.signal.throwIfAborted();
-        response = await handler(new Request(`http://localhost${incoming.url || "/"}`, {
+        response = await handler(new Request(`http://${headers.get("host") || "localhost"}${incoming.url || "/"}`, {
           method: incoming.method,
           headers,
           ...(body ? { body: new Uint8Array(body) } : {}),

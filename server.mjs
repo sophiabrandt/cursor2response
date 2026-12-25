@@ -284,7 +284,7 @@ async function cmdStart(flags) {
     if (interrupted) throw new Error("Local startup interrupted.");
     const sidecar = spawnLogged("sidecar", process.execPath, [SIDECAR_SCRIPT], {
       HOST: host, PORT: String(port), CURSOR_SDK_BRIDGE_URL: `http://${localHost}:${bridgePort}/sdk`,
-      CURSOR_SDK_BRIDGE_TOKEN: bridgeToken, CURSOR2RESPONSE_LAUNCH_ID: launchId
+      CURSOR_SDK_BRIDGE_TOKEN: bridgeToken, CURSOR2RESPONSE_API_TOKEN: process.env.CURSOR2RESPONSE_API_TOKEN || "", CURSOR2RESPONSE_ALLOWED_HOSTS: process.env.CURSOR2RESPONSE_ALLOWED_HOSTS || "", CURSOR2RESPONSE_LAUNCH_ID: launchId
     }, { stdout: path.join(RUNTIME_DIR, "server.stdout.log"), stderr: path.join(RUNTIME_DIR, "server.stderr.log") }, !foreground);
     children.push(sidecar);
     state.serverPid = sidecar.pid;

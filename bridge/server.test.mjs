@@ -72,6 +72,8 @@ import {
   resolvePendingToolResults,
   runLocalAgentBody,
   runLocalAgentUnlocked,
+  sessionActorCountForTests,
+  resetSessionActorsForTests,
   sdkRunFailureSummary,
   statusFromError,
   summarizeToolTraceValue,
@@ -126,6 +128,30 @@ function finishedAgent(agentId, text = "done") {
     }))
   };
 }
+
+describe("session actor retention", () => {
+  it("keeps repeated failed admissions from retaining empty actors", async () => {
+    resetSessionActorsForTests();
+    vi.spyOn(Agent, "create").mockRejectedValue(new Error("injected create failure"));
+    for (let index = 0; index < 55; index += 1) {
+      await expect(runLocalAgentBody(localAgentInput(`failed-${index}`), () => {}, undefined))
+        .rejects.toThrow("injected create failure");
+    }
+    expect(sessionActorCountForTests()).toBe(0);
+    vi.restoreAllMocks();
+  });
+
+  it("cleans 140 unique empty actors after failed admission", async () => {
+    resetSessionActorsForTests();
+    vi.spyOn(Agent, "create").mockRejectedValue(new Error("injected create failure"));
+    for (let index = 0; index < 140; index += 1) {
+      await expect(runLocalAgentBody(localAgentInput(`bounded-${index}`), () => {}, undefined))
+        .rejects.toThrow("injected create failure");
+    }
+    expect(sessionActorCountForTests()).toBe(0);
+    vi.restoreAllMocks();
+  });
+});
 
 function localAgentInput(identity, overrides = {}) {
   return {

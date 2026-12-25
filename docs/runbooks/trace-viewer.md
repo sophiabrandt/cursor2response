@@ -201,7 +201,8 @@ node tools/trace-viewer/server.mjs
 npm run trace:viewer:dev
 ```
 
-The Vite server proxies `/api` and `/health` to the API server on port `4319`.
+The Vite development server binds to `127.0.0.1` by default and proxies `/api` and `/health` to the API server on port `4319`. To deliberately expose the development server to other network interfaces, pass `--host 0.0.0.0`; this makes the unauthenticated viewer API reachable on that network and should only be used on a trusted network.
+
 Before handing off viewer changes, run:
 
 ```bash

@@ -17,7 +17,7 @@ cp .env.example .env
 openssl rand -hex 32
 ```
 
-Put the generated value in `.env` as `CURSOR_SDK_BRIDGE_TOKEN`. Set `CURSOR_API_KEY` only if you want a single-user default; otherwise clients supply their own Cursor key. If the account belongs to multiple Cursor teams, set `CURSOR_TEAM_ID` to the intended team number so usage is attributed correctly; otherwise the SDK falls back to the default team. Keep this file private and do not reuse the Bridge token as a provider credential.
+Put a generated value in `.env` as `CURSOR_SDK_BRIDGE_TOKEN` for internal Sidecar-to-Bridge authentication. If setting `CURSOR_API_KEY` as the provider default, generate and configure a distinct `CURSOR2RESPONSE_API_TOKEN`; clients send this gateway token as Bearer or `x-api-key`. A non-placeholder credential supplied by a client remains accepted as its Cursor key. Keep `.env` private and never reuse tokens. API Host validation accepts loopback names by default; set comma-separated `CURSOR2RESPONSE_ALLOWED_HOSTS` only for intentional trusted proxy/domain access. POST requests require `application/json`, cross-origin Origin values are rejected, and browser CORS is disabled. If the account belongs to multiple Cursor teams, set `CURSOR_TEAM_ID` to the intended team number.
 
 ```bash
 docker compose up -d --build
