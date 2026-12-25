@@ -21,7 +21,7 @@ cp .env.example .env
 openssl rand -hex 32
 ```
 
-Set `CURSOR_SDK_BRIDGE_TOKEN` in `.env` to the generated random string (authenticates internal communication between Sidecar and Bridge). Clients can provide their own Cursor key per request, or you can optionally set `CURSOR_API_KEY` in `.env` as a single-user default.
+Set `CURSOR_SDK_BRIDGE_TOKEN` in `.env` to the generated random string (authenticates internal communication between Sidecar and Bridge). Clients can provide their own Cursor key per request, or you can optionally set `CURSOR_API_KEY` in `.env` as a single-user default. If your Cursor account belongs to multiple teams, set `CURSOR_TEAM_ID` in `.env` to attribute usage to the correct team; without it the SDK uses your default team.
 
 ```bash
 docker compose up -d --build

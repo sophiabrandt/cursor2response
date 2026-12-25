@@ -4527,8 +4527,10 @@ async function captureActiveClientToolCall(cacheKey, toolCall) {
 
 function localAgentCreateOptions(input) {
   const systemPrompt = optionalSystemPrompt(input.systemPrompt);
+  const teamId = Number.parseInt(process.env.CURSOR_TEAM_ID ?? "", 10);
   return {
     apiKey: input.apiKey,
+    ...(Number.isSafeInteger(teamId) && teamId > 0 ? { teamId } : {}),
     ...(systemPrompt === undefined ? {} : { systemPrompt }),
     model: sdkModelSelection(input.model),
     mode: "agent",

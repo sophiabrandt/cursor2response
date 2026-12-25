@@ -15,6 +15,16 @@ The supported runtime is the local Sidecar plus SDK Bridge:
 
 Deployment is local. Docker Compose uses the pinned Node.js 24 LTS image; direct source execution supports Node.js 24 or later. Shared `core/` code is part of the local runtime, not an independently deployed service.
 
+## Cursor team attribution
+
+The Bridge forwards an optional `CURSOR_TEAM_ID` environment variable to the
+Cursor SDK as `teamId`. When the variable is a safe positive integer it is
+included in `Agent.create` and `Agent.resume` options and the SDK sends it as
+`x-cursor-team-id`. An absent or invalid value omits the option, leaving team
+selection to the SDK default. This matters for accounts that belong to multiple
+Cursor teams: without an explicit team ID, usage is attributed to the default
+team rather than a chosen enterprise org.
+
 ## Protocol priority
 
 Responses is the primary OpenAI compatibility target. Codex and OpenClaw are the main real-harness acceptance paths.
