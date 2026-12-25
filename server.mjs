@@ -42,7 +42,7 @@ Usage:
   node server.mjs models [--json] [--port PORT]
 
 Environment:
-  CURSOR_API_KEY   Cursor Dashboard API key (crsr_…), required for models
+  CURSOR_API_KEY   Cursor API key (grok_…, legacy crsr_…), required for models
 
 Defaults:
   port=${DEFAULT_PORT}  host=127.0.0.1  runtime=${RUNTIME_DIR}

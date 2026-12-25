@@ -21,7 +21,7 @@ cp .env.example .env
 openssl rand -hex 32
 ```
 
-将随机字符串填入 `.env` 的 `CURSOR_SDK_BRIDGE_TOKEN`（Sidecar 与 Bridge 间鉴权）。客户端可在请求头携带自己的 Cursor Key。若配置 `CURSOR_API_KEY` 作为默认凭据，还必须设置独立的 `CURSOR2RESPONSE_API_TOKEN`（使用 `openssl rand -hex 32` 生成），客户端改为发送此网关令牌。不要复用令牌。通过代理或域名访问时，可在 `CURSOR2RESPONSE_ALLOWED_HOSTS` 中列出可信 Host。
+将随机字符串填入 `.env` 的 `CURSOR_SDK_BRIDGE_TOKEN`（Sidecar 与 Bridge 间鉴权）。在 <https://cursor.com/dashboard/api> 创建个人 Cursor API Key；新密钥使用 `grok_` 前缀，旧的 `crsr_` 密钥仍可用。console.x.ai 的 `xai-` 密钥属于 xAI 推理密钥，会被 Cursor SDK 拒绝。客户端可在请求头携带自己的 Cursor Key。若配置 `CURSOR_API_KEY` 作为默认凭据，还必须设置独立的 `CURSOR2RESPONSE_API_TOKEN`（使用 `openssl rand -hex 32` 生成），客户端改为发送此网关令牌。不要复用令牌。通过代理或域名访问时，可在 `CURSOR2RESPONSE_ALLOWED_HOSTS` 中列出可信 Host。
 
 ```bash
 docker compose up -d --build
@@ -56,7 +56,7 @@ curl --fail http://127.0.0.1:6718/v1/models \
 在运行客户端的环境中设置 `CURSOR_API_KEY`：
 
 ```bash
-export CURSOR_API_KEY="your-cursor-api-key"
+export CURSOR_API_KEY="your-cursor-api-key"  # grok_…（或旧版 crsr_…），不是 xai-
 ```
 
 ### Codex

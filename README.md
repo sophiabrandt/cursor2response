@@ -21,7 +21,7 @@ cp .env.example .env
 openssl rand -hex 32
 ```
 
-Set `CURSOR_SDK_BRIDGE_TOKEN` in `.env` to the generated random string (internal Sidecar-to-Bridge authentication). Clients may send their own Cursor key per request. If you configure `CURSOR_API_KEY` as the provider default, also set a distinct `CURSOR2RESPONSE_API_TOKEN` (generate with `openssl rand -hex 32`); clients then send that gateway token instead. Do not reuse either token. For intentional proxy/domain exposure, list trusted names in `CURSOR2RESPONSE_ALLOWED_HOSTS`. If your Cursor account belongs to multiple teams, set `CURSOR_TEAM_ID` in `.env` to attribute usage to the correct team.
+Set `CURSOR_SDK_BRIDGE_TOKEN` in `.env` to the generated random string (internal Sidecar-to-Bridge authentication). Create a personal Cursor API key at <https://cursor.com/dashboard/api>; current keys use the `grok_` prefix and legacy `crsr_` keys still work. `xai-` keys from console.x.ai are xAI inference keys and are rejected by the Cursor SDK. Clients may send their own Cursor key per request. If you configure `CURSOR_API_KEY` as the provider default, also set a distinct `CURSOR2RESPONSE_API_TOKEN` (generate with `openssl rand -hex 32`); clients then send that gateway token instead. Do not reuse either token. For intentional proxy/domain exposure, list trusted names in `CURSOR2RESPONSE_ALLOWED_HOSTS`. If your Cursor account belongs to multiple teams, set `CURSOR_TEAM_ID` in `.env` to attribute usage to the correct team.
 
 ```bash
 docker compose up -d --build
@@ -56,7 +56,7 @@ Replace `MODEL_ID` below with a model ID returned by `/v1/models`.
 Ensure `CURSOR_API_KEY` is set in your client's shell environment:
 
 ```bash
-export CURSOR_API_KEY="your-cursor-api-key"
+export CURSOR_API_KEY="your-cursor-api-key"  # grok_… (or legacy crsr_…), not xai-
 ```
 
 ### Codex
