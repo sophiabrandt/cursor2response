@@ -72,8 +72,12 @@ import {
   resolvePendingToolResults,
   runLocalAgentBody,
   runLocalAgentUnlocked,
+  sessionActor,
   sessionActorCountForTests,
   resetSessionActorsForTests,
+  pruneSessionActors,
+  MAX_EMPTY_SESSION_ACTORS,
+  EMPTY_ACTOR_TTL_MS,
   sdkRunFailureSummary,
   statusFromError,
   summarizeToolTraceValue,
@@ -150,6 +154,64 @@ describe("session actor retention", () => {
     }
     expect(sessionActorCountForTests()).toBe(0);
     vi.restoreAllMocks();
+  });
+
+  it("enforces the empty-actor cap by evicting the oldest idle actors", () => {
+    resetSessionActorsForTests();
+    const activeKey = "active-actor";
+    const activeAgent = finishedAgent("active");
+    createPendingAgentRun(
+      activeKey,
+      {
+        agent: activeAgent,
+        systemPromptFingerprint: "fp",
+        bootstrapFingerprint: "bp",
+        transcriptItemHashes: [],
+        provisionalTranscriptItemHashes: []
+      },
+      "request-active",
+      "session-active"
+    );
+    expect(sessionActorCountForTests()).toBe(1);
+
+    for (let index = 0; index < MAX_EMPTY_SESSION_ACTORS + 5; index += 1) {
+      sessionActor(`idle-${index}`);
+    }
+    expect(sessionActorCountForTests()).toBe(MAX_EMPTY_SESSION_ACTORS);
+    expect(sessionActor(activeKey).activeRun).toBeTruthy();
+  });
+
+  it("evicts idle actors after the TTL while preserving active runs", () => {
+    resetSessionActorsForTests();
+    const nowSpy = vi.spyOn(Date, "now");
+    const start = 1_000_000;
+    nowSpy.mockReturnValue(start);
+
+    const activeKey = "active-actor";
+    const activeAgent = finishedAgent("active");
+    createPendingAgentRun(
+      activeKey,
+      {
+        agent: activeAgent,
+        systemPromptFingerprint: "fp",
+        bootstrapFingerprint: "bp",
+        transcriptItemHashes: [],
+        provisionalTranscriptItemHashes: []
+      },
+      "request-active",
+      "session-active"
+    );
+
+    for (let index = 0; index < 5; index += 1) {
+      sessionActor(`idle-${index}`);
+    }
+    expect(sessionActorCountForTests()).toBe(6);
+
+    pruneSessionActors(start + EMPTY_ACTOR_TTL_MS + 1);
+    expect(sessionActorCountForTests()).toBe(1);
+    expect(sessionActor(activeKey).activeRun).toBeTruthy();
+
+    nowSpy.mockRestore();
   });
 });
 

@@ -597,8 +597,12 @@ export {
   consumePendingAgentRun,
   cancelAgentRequest,
   runtimeSnapshot,
+  sessionActor,
   sessionActorCountForTests,
   resetSessionActorsForTests,
+  pruneSessionActors,
+  MAX_EMPTY_SESSION_ACTORS,
+  EMPTY_ACTOR_TTL_MS,
   createPendingAgentRun,
   detachPendingAgentSubscriber,
   failPendingAgentRun,
@@ -1047,14 +1051,12 @@ function resetSessionActorsForTests() {
 
 function sessionActor(cacheKey) {
   pruneSessionActors();
-  let actor = sessionActors.get(cacheKey);
+  const actor = sessionActors.get(cacheKey);
   if (actor) {
-    sessionActors.delete(cacheKey);
     actor.touchedAt = Date.now();
-    sessionActors.set(cacheKey, actor);
     return actor;
   }
-  actor = {
+  const created = {
     cacheKey,
     agentEntry: null,
     activeRun: null,
@@ -1065,9 +1067,11 @@ function sessionActor(cacheKey) {
     generation: 0,
     touchedAt: Date.now()
   };
-  sessionActors.set(cacheKey, actor);
-  pruneSessionActors();
-  return actor;
+  sessionActors.set(cacheKey, created);
+  if (sessionActors.size > MAX_EMPTY_SESSION_ACTORS) {
+    evictExcessIdleActors();
+  }
+  return created;
 }
 
 function actorIsIdle(actor) {
@@ -1081,9 +1085,15 @@ function pruneSessionActors(now = Date.now()) {
       forceNextRunAgentKeys.delete(key);
     }
   }
-  const idleActors = [...sessionActors.entries()].filter(([, actor]) => actorIsIdle(actor));
-  while (idleActors.length > MAX_EMPTY_SESSION_ACTORS) {
-    const [key] = idleActors.shift();
+}
+
+function evictExcessIdleActors() {
+  const idleActors = [...sessionActors.entries()]
+    .filter(([, actor]) => actorIsIdle(actor))
+    .sort((a, b) => a[1].touchedAt - b[1].touchedAt);
+  const excess = sessionActors.size - MAX_EMPTY_SESSION_ACTORS;
+  for (let index = 0; index < Math.min(excess, idleActors.length); index += 1) {
+    const [key] = idleActors[index];
     sessionActors.delete(key);
     forceNextRunAgentKeys.delete(key);
   }

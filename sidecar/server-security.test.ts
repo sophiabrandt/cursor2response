@@ -54,6 +54,74 @@ test("applies authentication and transport admission before public routes", asyn
   }
 }, 15_000);
 
+test("rejects placeholder and missing credentials when only CURSOR_API_KEY is configured", async () => {
+  const bridge = createServer(async (request, response) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(Buffer.from(chunk));
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ text: "ok", toolCalls: [], status: "finished", outputType: "final" }));
+  });
+  let sidecar: ChildProcess | undefined;
+  try {
+    const bridgePort = await listen(bridge);
+    const sidecarPort = await reservePort();
+    sidecar = spawn(process.execPath, [serverPath], {
+      cwd: fileURLToPath(new URL(".", import.meta.url)),
+      env: {
+        ...process.env,
+        HOST: host,
+        PORT: String(sidecarPort),
+        CURSOR_API_KEY: "provider-secret",
+        CURSOR_SDK_BRIDGE_URL: `http://${host}:${bridgePort}/sdk`
+      },
+      stdio: ["ignore", "ignore", "ignore"]
+    });
+    await waitForSidecar(sidecarPort, sidecar);
+    const endpoint = `http://${host}:${sidecarPort}`;
+    const post = (headers: Record<string, string>) => fetch(`${endpoint}/v1/responses`, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...headers },
+      body: JSON.stringify({ model: "grok-4.6", input: "test" })
+    });
+    expect((await post({ authorization: "Bearer caller-cursor-key" })).status).toBe(200);
+    expect((await post({})).status).toBe(401);
+    expect((await post({ authorization: "Bearer cursor-local" })).status).toBe(401);
+  } finally {
+    await stopChild(sidecar);
+    await closeServer(bridge);
+  }
+}, 15_000);
+
+test("maps malformed Host headers and invalid Origins to transport admission errors", async () => {
+  const bridge = createServer(async (request, response) => {
+    response.writeHead(200, { "Content-Type": "application/json" });
+    response.end(JSON.stringify({ text: "ok", toolCalls: [], status: "finished", outputType: "final" }));
+  });
+  let sidecar: ChildProcess | undefined;
+  try {
+    const bridgePort = await listen(bridge);
+    const sidecarPort = await reservePort();
+    sidecar = spawn(process.execPath, [serverPath], {
+      cwd: fileURLToPath(new URL(".", import.meta.url)),
+      env: {
+        ...process.env,
+        HOST: host,
+        PORT: String(sidecarPort),
+        CURSOR_API_KEY: "provider-secret",
+        CURSOR_SDK_BRIDGE_URL: `http://${host}:${bridgePort}/sdk`
+      },
+      stdio: ["ignore", "ignore", "ignore"]
+    });
+    await waitForSidecar(sidecarPort, sidecar);
+    expect((await rawRequest(sidecarPort, "/v1/responses", "POST", { host: "bad host" })).status).toBe(400);
+    expect((await rawRequest(sidecarPort, "/v1/responses", "POST", { host: "127.0.0.1", origin: "null" })).status).toBe(403);
+    expect((await rawRequest(sidecarPort, "/v1/responses", "POST", { host: "127.0.0.1", origin: "http://[invalid" })).status).toBe(403);
+  } finally {
+    await stopChild(sidecar);
+    await closeServer(bridge);
+  }
+}, 15_000);
+
 for (const scenario of ["completed history", "fabricated tool continuation"] as const) {
   test(`isolates Chat requests containing ${scenario}`, async () => {
     const bridgeRequests: Array<Record<string, unknown>> = [];

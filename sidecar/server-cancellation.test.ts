@@ -33,7 +33,7 @@ test("reports missing local Bridge configuration through Responses", async () =>
     await waitForSidecar(sidecarPort, sidecar, childOutput);
     const response = await fetch(`http://${host}:${sidecarPort}/v1/responses`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: "Bearer cursor-test-key" },
       body: JSON.stringify({ model: "auto", input: "Hello" })
     });
     expect(response.status).toBe(500);
@@ -721,7 +721,7 @@ test("honors Grok 4.7 catalog effort names and Fast settings through Responses",
     runtime = await startTestSidecar(await listenOnRandomPort(bridge));
     for (const service_tier of ["default", "fast"]) {
       const response = await fetch(`http://${host}:${runtime.sidecarPort}/v1/responses`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer cursor-test-key" },
         body: JSON.stringify({ model: "grok-4.7", input: "Hello", reasoning: { effort: "low" },
           cursor_context: "256k", service_tier })
       });

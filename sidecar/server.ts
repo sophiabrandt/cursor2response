@@ -71,6 +71,18 @@ const HOST = process.env.HOST?.trim() || "127.0.0.1";
 const DEFAULT_PORT = 8787;
 const LOCAL_API_KEY_LITERAL = "cursor-local";
 const PRIMARY_MODEL = "auto";
+const ALLOWED_HOSTS = new Set(
+  (process.env.CURSOR2RESPONSE_ALLOWED_HOSTS || "")
+    .split(",")
+    .map((host) => host.trim().toLowerCase())
+    .filter(Boolean)
+);
+const POST_V1_PATHS = new Set([
+  "/responses",
+  "/chat/completions",
+  "/messages",
+  "/messages/count_tokens"
+]);
 const serviceInvocationId = process.env.INVOCATION_ID || `sidecar_${crypto.randomUUID()}`;
 const trajectoryRequestSessions = new Map<string, { lastRequestId?: string; touchedAt: number }>();
 const maxTrajectoryRequestSessions = 4096;
@@ -209,9 +221,16 @@ function sdkSessionOwner(apiKey: string): string {
 }
 
 /**
- * Resolve the Cursor API key for a request. The incoming bearer wins unless it
- * is absent or the local placeholder literal (`cursor-local`), in which case we
- * fall back to `CURSOR_API_KEY` from the environment.
+ * Resolve the Cursor API key for a request.
+ *
+ * When `CURSOR2RESPONSE_API_TOKEN` is configured, callers authenticate with
+ * that gateway token (via `Authorization: Bearer ...` or `x-api-key`) and the
+ * configured `CURSOR_API_KEY` is supplied to the Cursor SDK. A caller may also
+ * present their own Cursor API key directly.
+ *
+ * If neither a gateway token nor a caller-supplied key is available, the
+ * provider key is never used as an implicit default: missing or placeholder
+ * (`cursor-local`) credentials are rejected.
  */
 function constantTimeEqual(left: string, right: string): boolean {
   const a = createHash("sha256").update(left).digest();
@@ -229,8 +248,9 @@ function resolveApiKey(request: Request): string {
   const candidate = apiKeyHeader || bearer;
   if (gatewayToken && candidate && constantTimeEqual(candidate, gatewayToken)) return configuredKey;
   if (candidate && candidate !== LOCAL_API_KEY_LITERAL) return candidate;
-  if (configuredKey && gatewayToken) return "";
-  return configuredKey;
+  // Fail closed: do not fall back to the provider key when the caller did not
+  // authenticate with the gateway token or supply a key of their own.
+  return "";
 }
 
 async function cursorModelSelection(requestedModel: string, body: unknown, apiKey?: string): Promise<{ id: string }> {
@@ -1396,38 +1416,59 @@ async function captureFailureTrace(
 // ---------------------------------------------------------------------------
 // ---------------------------------------------------------------------------
 
+function admitTransport(request: Request): { url: URL; pathname: string; v1Path: string } {
+  const url = new URL(request.url);
+  const hostHeader = (request.headers.get("host") || "").toLowerCase();
+  const hostname = url.hostname.toLowerCase();
+  const loopback = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]";
+  if (
+    (!loopback && !ALLOWED_HOSTS.has(url.host.toLowerCase()) && !ALLOWED_HOSTS.has(hostname))
+    || (hostHeader && hostHeader !== url.host.toLowerCase() && !ALLOWED_HOSTS.has(hostHeader))
+  ) {
+    throw new HttpError("Unexpected Host header.", 400, "invalid_host");
+  }
+  const origin = request.headers.get("origin");
+  if (origin) {
+    let originUrl: URL;
+    try {
+      originUrl = new URL(origin);
+    } catch {
+      throw new HttpError("Cross-origin requests are not allowed.", 403, "cross_origin_request");
+    }
+    if (originUrl.origin !== url.origin) {
+      throw new HttpError("Cross-origin requests are not allowed.", 403, "cross_origin_request");
+    }
+  }
+  if (request.method === "OPTIONS") {
+    throw new HttpError("Cross-origin requests are not allowed.", 403, "cross_origin_request");
+  }
+  const pathname = url.pathname.replace(/\/+$/, "") || "/";
+  const v1Path = pathname.startsWith("/v1/") ? pathname.slice(3) : pathname === "/v1" ? "/" : "";
+  if (
+    request.method === "POST"
+    && v1Path
+    && POST_V1_PATHS.has(v1Path)
+    && !/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") || "")
+  ) {
+    throw new HttpError("Content-Type must be application/json.", 415, "unsupported_media_type");
+  }
+  return { url, pathname, v1Path };
+}
+
 async function route(request: Request, port: number): Promise<Response> {
+  let admission: { url: URL; pathname: string; v1Path: string };
   try {
-    const url = new URL(request.url);
-    const allowedHosts = (process.env.CURSOR2RESPONSE_ALLOWED_HOSTS || "").split(",").map((host) => host.trim().toLowerCase()).filter(Boolean);
-    const hostHeader = (request.headers.get("host") || "").toLowerCase();
-    const hostname = url.hostname.toLowerCase();
-    const loopback = hostname === "localhost" || hostname === "127.0.0.1" || hostname === "::1" || hostname === "[::1]";
-    if ((!loopback && !allowedHosts.includes(url.host.toLowerCase()) && !allowedHosts.includes(hostname)) || (hostHeader && hostHeader !== url.host.toLowerCase() && !allowedHosts.includes(hostHeader))) {
-      throw new HttpError("Unexpected Host header.", 400, "invalid_host");
-    }
-    const origin = request.headers.get("origin");
-    if (origin && new URL(origin).origin !== url.origin) throw new HttpError("Cross-origin requests are not allowed.", 403, "cross_origin_request");
-    if (request.method === "OPTIONS") return new Response(null, { status: 403 });
-    const pathname = url.pathname.replace(/\/+$/, "") || "/";
-    const isPostEndpoint = ["/v1/responses", "/v1/chat/completions", "/v1/messages", "/v1/messages/count_tokens"].includes(pathname);
-    if (request.method === "POST" && isPostEndpoint && !/^application\/json(?:\s*;|$)/i.test(request.headers.get("content-type") || "")) {
-      throw new HttpError("Content-Type must be application/json.", 415, "unsupported_media_type");
-    }
+    admission = admitTransport(request);
   } catch (error) {
     return errorResponse(error);
   }
-
-  const url = new URL(request.url);
-  const pathname = url.pathname.replace(/\/+$/, "") || "/";
+  const { pathname, v1Path } = admission;
 
   try {
     if (pathname === "/health") {
       if (request.method !== "GET" && request.method !== "HEAD") return notFound();
       return healthResponse(port);
     }
-
-    const v1Path = pathname.startsWith("/v1/") ? pathname.slice(3) : pathname === "/v1" ? "/" : "";
 
     if (v1Path === "/models") {
       if (request.method !== "GET") return notFound();

@@ -90,7 +90,17 @@ export function createSidecarServer(handler: (request: Request) => Promise<Respo
         const hasBody = incoming.method !== "GET" && incoming.method !== "HEAD";
         const body = hasBody ? await readBody(incoming) : undefined;
         controller.signal.throwIfAborted();
-        response = await handler(new Request(`http://${headers.get("host") || "localhost"}${incoming.url || "/"}`, {
+        const host = headers.get("host") || "localhost";
+        let requestUrl: URL;
+        try {
+          requestUrl = new URL(incoming.url || "/", `http://${host}`);
+        } catch {
+          response = errorResponse(new HttpError("Invalid Host header.", 400, "invalid_host"));
+          if (!incoming.complete) outgoing.setHeader("connection", "close");
+          await writeResponse(response, outgoing, controller.signal, incoming.method === "HEAD");
+          return;
+        }
+        response = await handler(new Request(requestUrl, {
           method: incoming.method,
           headers,
           ...(body ? { body: new Uint8Array(body) } : {}),
