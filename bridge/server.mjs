@@ -1064,6 +1064,7 @@ function sessionActor(cacheKey) {
     inbox: [],
     steeringTurns: new Map(),
     transition: Promise.resolve(),
+    pendingTransitions: 0,
     generation: 0,
     touchedAt: Date.now()
   };
@@ -1075,7 +1076,7 @@ function sessionActor(cacheKey) {
 }
 
 function actorIsIdle(actor) {
-  return !actor.agentEntry && !actor.activeRun && !actor.subscriber;
+  return !actor.agentEntry && !actor.activeRun && !actor.subscriber && !actor.pendingTransitions;
 }
 
 function dropActor(key) {
@@ -1117,9 +1118,13 @@ function trajectorySessionState(sessionKey) {
 }
 
 function withSessionActorTransition(actor, work) {
+  actor.pendingTransitions += 1;
   const operation = actor.transition.catch(() => undefined).then(work);
-  actor.transition = operation.then(() => undefined, () => undefined);
-  return operation;
+  const settled = operation.finally(() => {
+    actor.pendingTransitions = Math.max(0, actor.pendingTransitions - 1);
+  });
+  actor.transition = settled.then(() => undefined, () => undefined);
+  return settled;
 }
 
 
@@ -1492,7 +1497,7 @@ async function runLocalAgentBody(input, onEvent, signal, onProgress, options = {
     }
     return { response: startPendingAgentRun(input, agentEntry, onEvent, signal, onProgress) };
   }).catch((error) => {
-    if (actorIsIdle(actor)) dropActor(cacheKey);
+    if (sessionActors.get(cacheKey) === actor && actorIsIdle(actor)) dropActor(cacheKey);
     throw error;
   });
   const output = await admission.response;

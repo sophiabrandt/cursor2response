@@ -226,6 +226,59 @@ describe("session actor retention", () => {
 
     nowSpy.mockRestore();
   });
+
+  it("preserves per-session serialization when a failed admission has a queued request", async () => {
+    resetSessionActorsForTests();
+    let rejectFirstCreate;
+    let resolveSecondCreate;
+    let createCalls = 0;
+    let inFlightCreates = 0;
+    let maxConcurrentCreates = 0;
+
+    vi.spyOn(Agent, "create").mockImplementation(() => {
+      createCalls += 1;
+      inFlightCreates += 1;
+      maxConcurrentCreates = Math.max(maxConcurrentCreates, inFlightCreates);
+      if (createCalls === 1) {
+        return new Promise((_, reject) => {
+          rejectFirstCreate = (error) => {
+            inFlightCreates -= 1;
+            reject(error);
+          };
+        });
+      }
+      if (createCalls === 2) {
+        return new Promise((resolve) => {
+          resolveSecondCreate = () => {
+            inFlightCreates -= 1;
+            resolve(finishedAgent("second"));
+          };
+        });
+      }
+      inFlightCreates -= 1;
+      return Promise.resolve(finishedAgent(`call-${createCalls}`));
+    });
+
+    const first = runLocalAgentBody(localAgentInput("queued", { requestId: "req-1" }), () => {}, undefined);
+    const second = runLocalAgentBody(localAgentInput("queued", { requestId: "req-2" }), () => {}, undefined);
+    let third;
+    try {
+      await vi.waitFor(() => expect(createCalls).toBe(1));
+      rejectFirstCreate(new Error("injected create failure"));
+      await expect(first).rejects.toThrow("injected create failure");
+
+      await vi.waitFor(() => expect(createCalls).toBe(2));
+      third = runLocalAgentBody(localAgentInput("queued", { requestId: "req-3" }), () => {}, undefined);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+
+      expect(maxConcurrentCreates).toBe(1);
+      expect(createCalls).toBe(2);
+    } finally {
+      resolveSecondCreate?.();
+      await Promise.allSettled([first, second, third].filter(Boolean));
+      vi.restoreAllMocks();
+    }
+  });
 });
 
 function localAgentInput(identity, overrides = {}) {
