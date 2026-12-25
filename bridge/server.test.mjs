@@ -6905,6 +6905,42 @@ describe("Cursor SDK local-agent bridge", () => {
     expect(localAgentSendOptions(input, { force: true }).local).toEqual({ force: true });
   });
 
+  it("includes a positive CURSOR_TEAM_ID in agent options and omits invalid values", () => {
+    const previousTeamId = process.env.CURSOR_TEAM_ID;
+    const input = {
+      apiKey: "test-key",
+      model: "composer-2.5",
+      workingDirectory: "/tmp/project",
+      clientTools: []
+    };
+
+    try {
+      delete process.env.CURSOR_TEAM_ID;
+      expect(localAgentCreateOptions(input)).not.toHaveProperty("teamId");
+
+      process.env.CURSOR_TEAM_ID = "";
+      expect(localAgentCreateOptions(input)).not.toHaveProperty("teamId");
+
+      process.env.CURSOR_TEAM_ID = "not-a-number";
+      expect(localAgentCreateOptions(input)).not.toHaveProperty("teamId");
+
+      process.env.CURSOR_TEAM_ID = "0";
+      expect(localAgentCreateOptions(input)).not.toHaveProperty("teamId");
+
+      process.env.CURSOR_TEAM_ID = "-1";
+      expect(localAgentCreateOptions(input)).not.toHaveProperty("teamId");
+
+      process.env.CURSOR_TEAM_ID = "123456789";
+      expect(localAgentCreateOptions(input).teamId).toBe(123456789);
+    } finally {
+      if (previousTeamId === undefined) {
+        delete process.env.CURSOR_TEAM_ID;
+      } else {
+        process.env.CURSOR_TEAM_ID = previousTeamId;
+      }
+    }
+  });
+
   it("configures the optional SDK HTTP/1.1 proxy fallback", () => {
     const cursor = { configure: vi.fn() };
 
